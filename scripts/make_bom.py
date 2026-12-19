@@ -90,6 +90,10 @@ SECTIONS = [
          "As in the sample BOM (SparkFun $1,989.95; Farnell MTi-630 $1,102.91). 0.2 deg roll/pitch."),
         ("Bridge and trolley position sensors", "SICK<br/>DL100 Pro long-range laser distance", 2, 4064.00, 3454.00, 4674.00, "distributor",
          "ie.rs-online.com", "RS Components EUR 3,652 ex VAT (via sample BOM), +/- 15 %."),
+        ("DL100 reflectors and brackets", "Reflector plates (DL100-compatible, ~0.75 m) + steel brackets", 2, 400.00, 200.00, 900.00,
+         "estimate", "estimate, see note",
+         "Engineer estimate; no public price found for a DL100-sized reflector. One on the west wall (bridge axis), one on "
+         "the bridge end truck (trolley axis). Required: the DL100 Pro measures against a reflector."),
         ("Hoist payout encoder", "SICK<br/>AFM60 absolute encoder", 1, 900.00, 600.00, 1500.00, "estimate", "estimate, see note",
          "As in the sample BOM. Its bias is calibrated in every run by imaging the known hangar floor."),
         ("Four-fall reeving kit", "Custom (crane service provider)", 1, 12000.00, 8000.00, 20000.00, "estimate", "estimate, see note",
@@ -128,7 +132,7 @@ def build(run_dir: Path, out: Path):
     cell = ParagraphStyle("cell", parent=styles["Normal"], fontSize=7.8, leading=9.4)
     body = ParagraphStyle("body", parent=styles["Normal"], fontSize=9.2, leading=12.2, spaceAfter=5)
     h1 = ParagraphStyle("h1", parent=styles["Heading1"], fontSize=17, spaceAfter=4)
-    h2 = ParagraphStyle("h2", parent=styles["Heading2"], fontSize=11.5, spaceBefore=8, spaceAfter=3)
+    h2 = ParagraphStyle("h2", parent=styles["Heading2"], fontSize=11.5, spaceBefore=8, spaceAfter=3, keepWithNext=1)
     gold = colors.HexColor("#9a6b00")
 
     def footer(canvas, doc):
@@ -204,7 +208,9 @@ def build(run_dir: Path, out: Path):
         f"<b>Prices and ranges.</b> EUR prices use {EUR} USD/EUR, the ECB reference rate used by the organiser sample BOM. "
         "Where two or more public prices exist they set the low and high values. Lines labelled <i>estimate</i> or "
         "<i>quote required</i> have no public price; the note gives the basis. Several crane-system lines reuse the "
-        "organiser sample BOM's public sources for the same parts.",
+        "organiser sample BOM's public sources for the same parts. BASIS column: <i>list</i> = manufacturer list price; "
+        "<i>distributor</i> = public distributor listing; <i>estimate</i> = engineering estimate (no public price); "
+        "<i>quote required</i> = vendor quotation needed. None of the figures is a vendor quotation.",
         "<b>Sensor count (Rule 4).</b> 18 perception sensors, counted conservatively including proprioceptive units: 2 radars, "
         "1 LiDAR, 2 depth cameras, 1 Zivid, 5 UWB radios, Pixhawk IMU, Jackal wheel encoders, Jackal IMU, 2 DL100, AFM60, "
         "MTi-630R. The X500 kit GPS is not installed. The configuration is in config/sensors.yaml with datasheet links.",
@@ -240,7 +246,9 @@ def build(run_dir: Path, out: Path):
         "range/azimuth cells, SNR-dependent detection, 2 dB fading, 3 false alarms per frame and a range gate; UWB with "
         "NLOS bias and packet loss. Motion is executed with wheel slip, VIO drift, crane sensor bias, head sway and "
         "residual tilt. Robot collision proxies are product-dimensioned sphere sets swept at 5 cm; contacts are logged and "
-        "never removed; robot-robot proximity is checked time-synchronously after the run.",
+        "never removed. Robot-robot contact is checked inline against the other robots' true, time-synchronised motion "
+        "before each motion is committed (the robot stops, a drone is lost and falls); an independent post-run audit "
+        "cross-checks it. A deliberate-collision script (scripts/collision_demo.py) verifies detection, logging and display.",
         "The autonomy is a discrete-event mission: each platform is a coroutine and the scheduler always advances the platform "
         "with the earliest clock, so rover, crane and drone run concurrently in simulated time and share one occupancy map. "
         "States: INITIALIZATION, DISCOVERY, EXPLORATION, PRECISION_SCAN, COVERAGE_COMPLETION, RETURN, FUSION, EXPORT, COMPLETED.",
@@ -273,13 +281,17 @@ def build(run_dir: Path, out: Path):
         "treated as blocked), the battery budget with return margin, and a 4 m keep-out around the crane head. Return, "
         "tag-guided landing and contact charging.",
     ]]
-    story += [Paragraph("Localisation and registration", h2)]
+    story += [Paragraph("Position estimation", h2)]
     story += [Paragraph(p, body) for p in [
+        "No simulator pose is ever given to the autonomy (Rule 8); every capture is stitched with its estimated pose. "
         "Crane head pose: DL100 bridge and trolley distances, AFM60 hoist payout minus the floor-calibrated bias, and the "
         "MTi-630R attitude fused with the expected residual tilt of the settled head (Bayesian shrinkage). Rover: wheel "
         "odometry and IMU yaw, corrected by scan-to-map ICP (gated by fit RMS). Drone: VIO dead reckoning, robust UWB "
         "multilateration with NLOS rejection, barometer, AprilTag PnP, and online point-to-plane ICP of each depth frame "
         "against the LiDAR + Zivid map with a pose prior.",
+    ]]
+    story += [Paragraph("Registration and merging", h2)]
+    story += [Paragraph(p, body) for p in [
         f"All Zivid captures form a pose graph: a sensor prior on every capture and pairwise point-to-plane ICP constraints "
         f"between overlapping captures, weighted by their ICP information, solved as one sparse least-squares problem "
         f"(this run: {reg.get('zivid_graph_nodes', 0)} nodes, {reg.get('zivid_graph_edges', 0)} links). Depth captures not "
@@ -287,7 +299,16 @@ def build(run_dir: Path, out: Path):
         f"sensed object box, voxel-reduces per sensor (Zivid 2.5 mm), suppresses coarse points within 2 cm of Zivid points, "
         f"removes statistical outliers and writes binary PLY with per-point sensor and capture ids.",
     ]]
-    story += [Paragraph("Results (B787-10, measured by the post-run evaluator)", h2)]
+    story += [Paragraph("Simulation display (Rule 16) and collision detection (Rule 17)", h2)]
+    story += [Paragraph(p, body) for p in [
+        "The web viewer replays the simulator's recorded physical state: the crane bridge, trolley and four hoist falls move "
+        "with the logged crane axes, the sensor head, Jackal and X500 follow their true trajectories, and sensor fields of "
+        "view (radar, Mid-360, both D455, Zivid), UWB ranging links, DL100 beams, AprilTags and every capture are drawn. "
+        "Robot and sensor models are official manufacturer meshes (Jackal, X500, D455, Zivid, TI IWR6843ISK STEP) or, where "
+        "no CAD is published (Qorvo DWM3001CDK, SICK DL100/AFM60, Movella MTi-630R), reconstructions from published "
+        "dimensions, labelled as such in assets/asset_sources.json. Collisions are marked on the timeline and listed.",
+    ]]
+    story += [Paragraph("Results (B787-10, release version, measured by the post-run evaluator)", h2)]
     res = [["Metric", "Value"],
            ["Coverage within 3 mm (challenge score)", pct(m["coverage_3mm"])],
            ["Coverage within 100 mm (diagnostic)", pct(m["coverage_100mm_diagnostic"])],
@@ -309,6 +330,14 @@ def build(run_dir: Path, out: Path):
                             ("LINEBELOW", (0, 0), (-1, 0), 0.6, colors.black), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f6f6f6")])]))
     story += [rt, Spacer(1, 6)]
     story += [Paragraph(p, body) for p in [
+        "<b>Sensor precision vs. reconstruction accuracy.</b> The Zivid's published point precision (0.26 mm) is a "
+        "per-point repeatability figure; the measured RMS of the stitched Zivid points against the true surface is "
+        f"{(ps.get('crane_zivid', {}).get('rms_mm') or 0):.2f} mm and {m['rms_error_mm_points_within_100mm']:.2f} mm for "
+        "the whole cloud, because capture pose errors (crane encoders, head tilt, registration) dominate. The 3 mm "
+        "requirement is met only on the crane-reachable surfaces that were imaged; it is not met for the object as a whole.",
+        "<b>Output size.</b> scan.ply is full resolution. Measured voxel thinning that keeps original points (one per voxel) "
+        "reduced 3 mm coverage at every size tried (2 mm voxel: -0.02 percentage points for -5 % file size; 3 mm: -0.24; 5 mm: -5.0), so the full "
+        "cloud is the submitted output; thinned copies are only offered for viewing (scripts/downsample_ply.py).",
         "<b>Limitations.</b> Vertical and downward-facing surfaces (fuselage sides and belly, fin sides, nacelles, gear) are "
         "seen only by the D455 cameras and the LiDAR, whose noise and pose errors (centimetre level) rarely reach the 3 mm "
         "criterion; the 3 mm score is therefore dominated by the crane-reachable upward surfaces and by crane time. "
@@ -324,7 +353,7 @@ def build(run_dir: Path, out: Path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", default=str(ROOT / "outputs" / "b787"))
+    ap.add_argument("--run", default=str(ROOT / "outputs" / "b787_v2"))
     ap.add_argument("--out", default=str(ROOT / "submission" / "HangarFusion_BOM_and_System_Writeup.pdf"))
     a = ap.parse_args()
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)

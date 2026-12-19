@@ -24,7 +24,7 @@ from autonomy.mission import Mission  # noqa: E402
 from common import config  # noqa: E402
 
 
-def run(hangar, obj, output, seed=None, evaluate=True, log=print):
+def run(hangar, obj, output, seed=None, evaluate=True, log=print, keep_work=False):
     out = Path(output)
     out.mkdir(parents=True, exist_ok=True)
     seed = config.simulation()["seed"] if seed is None else seed
@@ -65,6 +65,15 @@ def run(hangar, obj, output, seed=None, evaluate=True, log=print):
             "coverage_3mm", "coverage_100mm_diagnostic", "rms_error_mm_points_within_100mm", "points_total",
             "simulated_mission_time_h", "collisions")}
     report["total_wall_time_s"] = round(time.time() - t0, 1)
+    import resource
+    div = 2**20 if sys.platform == "darwin" else 1024     # ru_maxrss: bytes on macOS, KiB on Linux
+    report["peak_rss_mb"] = {
+        "autonomy_and_evaluator_process": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / div),
+        "simulator_process": round(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / div)}
+    if not keep_work:
+        # per-capture intermediate arrays (several GB on a large object); the export is complete
+        import shutil
+        shutil.rmtree(out / "work", ignore_errors=True)
     with open(out / "run_report.json", "w") as f:
         json.dump(report, f, indent=1, default=float)
     log(json.dumps(report.get("metrics_summary", {}), indent=1))
@@ -81,8 +90,9 @@ def main():
     ap.add_argument("--output", default=str(ROOT / "outputs" / "run"))
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--no-eval", action="store_true")
+    ap.add_argument("--keep-work", action="store_true", help="keep per-capture intermediate arrays in <output>/work")
     a = ap.parse_args()
-    report, _ = run(a.hangar, a.object, a.output, a.seed, not a.no_eval)
+    report, _ = run(a.hangar, a.object, a.output, a.seed, not a.no_eval, keep_work=a.keep_work)
     sys.exit(0 if report.get("mission_state") == "COMPLETED" else 1)
 
 

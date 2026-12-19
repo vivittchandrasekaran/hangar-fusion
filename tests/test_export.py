@@ -25,3 +25,23 @@ def test_open3d_reads_our_ply(tmp_path):
     write_ply(tmp_path / "b.ply", p, np.ones(500, np.uint8), np.zeros(500, np.uint32))
     pc = o3d.io.read_point_cloud(str(tmp_path / "b.ply"))
     assert len(pc.points) == 500
+
+
+def test_downsample_keeps_only_original_measured_points(tmp_path):
+    """Optimised output must never invent or move points (Rule 7)."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from autonomy.fusion import write_ply
+    from evaluation.evaluate import read_ply_full
+    from scripts.downsample_ply import downsample
+    rng = np.random.default_rng(1)
+    p = rng.uniform(0, 0.1, size=(20000, 3)).astype(np.float32)
+    s = rng.integers(0, 4, 20000).astype(np.uint8)
+    write_ply(tmp_path / "in.ply", p, s, np.arange(20000, dtype=np.uint32))
+    n = downsample(tmp_path / "in.ply", tmp_path / "out.ply", 0.01, log=lambda *_: None)
+    P, S, C = read_ply_full(tmp_path / "out.ply")
+    assert 0 < n < 20000 and len(P) == n
+    assert np.array_equal(P.astype(np.float32), p[C]) and np.array_equal(S, s[C])   # exact original records
+    vox = np.floor(P / 0.01).astype(int)
+    assert len(np.unique(vox, axis=0)) == n                                         # one point per voxel

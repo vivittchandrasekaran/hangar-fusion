@@ -31,6 +31,17 @@
   renaming the object changes nothing (`tests/test_invariance.py`).
 * The evaluator runs only after `finish`, when the simulator has written its truth log and exited.
 
+## Collision detection
+
+Every commanded motion (rover segment, drone leg/take-off/landing, crane move) is expanded into poses at <= 5 cm
+spacing with their times and checked BEFORE it is committed: sphere proxies against the static hangar, the moving
+crane, the object, and the other robots' true time-synchronised motion (`Simulator._first_contact`). Each robot's
+motion is known up to its own clock; beyond that another robot is held at its current pose, so whichever robot moves
+second into a shared space is stopped. A robot that waits while another moves is checked as well
+(`_stationary_check`), and `finish` advances every robot to the mission end. On contact the robot stops (rover,
+crane) or is lost and falls (drone); the event is stamped with the contact time. An independent post-run 0.5 s audit
+of all robot pairs is recorded in `collision_log.json` (`robot_robot_audit`).
+
 ## Simulated time
 
 Every request advances the issuing platform's clock by the real duration of the action. Examples:

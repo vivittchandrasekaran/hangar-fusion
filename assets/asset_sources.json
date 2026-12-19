@@ -25,16 +25,41 @@
   "status": "official product mesh"
  },
  "crane_head.glb": {
-  "source": "procedural sensor-head enclosure + official Zivid mesh",
-  "status": "design model"
+  "source": "custom fabricated frame (design model) + official Zivid mesh + reconstructed MTi-630R",
+  "status": "DESIGN MODEL of a custom structure (BOM: sensor head frame and enclosure)"
  },
  "iwr6843isk.glb": {
-  "source": "procedural from TI board dimensions",
-  "status": "PROCEDURAL - no official CAD published"
+  "source": "Texas Instruments design files SWRR164 (xWR6843ISK Rev D), IWR/3D_Step/PROC073D.step, https://www.ti.com/lit/zip/swrr164; tessellated (gmsh) and decimated",
+  "license": "TI design files, provided by TI for use with TI products; attribution retained",
+  "status": "OFFICIAL manufacturer CAD (colours assigned by height: PCB / antennas / parts)"
  },
  "dwm3001cdk.glb": {
-  "source": "procedural from Qorvo board dimensions",
-  "status": "PROCEDURAL - no official CAD published"
+  "source": "reconstructed from the features in the Qorvo DWM3001CDK product brief (module, 2x micro-USB, 26-pin RPi header, battery connector, buttons, LEDs)",
+  "status": "RECONSTRUCTED - no official CAD published; outline dimensions approximate (not published by Qorvo)"
+ },
+ "dl100.glb": {
+  "source": "reconstructed from SICK DL100 datasheet dimensions 69.4 x 82.5 x 100.2 mm (https://www.sick.com/media/pdf/9/29/629/dataSheet_DL100-23AB2211_1095772_en.pdf)",
+  "status": "RECONSTRUCTED from published dimensions (SICK CAD not downloaded)"
+ },
+ "dl100_reflector.glb": {
+  "source": "reconstructed reflector plate for the DL100",
+  "status": "RECONSTRUCTED"
+ },
+ "afm60.glb": {
+  "source": "reconstructed from the SICK AFM60 60 mm servo-flange encoder class",
+  "status": "RECONSTRUCTED - body length approximate"
+ },
+ "mti630r.glb": {
+  "source": "reconstructed from Movella MTi-630R dimensions 56.5 x 40.9 x 24.75 mm (https://www.movella.com/mti-630r)",
+  "status": "RECONSTRUCTED from published dimensions"
+ },
+ "charging_pad.glb": {
+  "source": "reconstructed HEISHA C500-class contact charging pad",
+  "status": "RECONSTRUCTED"
+ },
+ "jackal_dock.glb": {
+  "source": "reconstructed docking charger",
+  "status": "RECONSTRUCTED"
  },
  "scan_pattern": {
   "source": "Livox Mid-360 non-repetitive pattern CSV (Livox laser simulation)",

@@ -1,0 +1,17 @@
+.git
+.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+scratch/
+outputs/
+data/scan.ply
+data/challenge.pdf
+submission/
+docs/evidence/
+assets/robots/*.dae
+assets/robots/*.png
+assets/robots/*.stl
+assets/sensors/*.stl
+*.log
+.DS_Store

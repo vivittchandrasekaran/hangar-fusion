@@ -78,3 +78,19 @@ def test_replies_contain_no_world_truth(box_sim):
     for r in reqs:
         out = box_sim.handle(r)
         assert set(out) <= RESPONSES[r["type"]] | STATUS, (r["type"], set(out))
+
+
+def test_no_object_specific_constants_in_configs_or_autonomy():
+    """Rule 10 / 12: one configuration for every object; nothing names or sizes the sample object."""
+    for f in list((ROOT / "config").glob("*.yaml")) + list(_files()):
+        text = f.read_text().lower()
+        for bad in ("b787", "787", "boeing", "wingspan", "fuselage_length"):
+            assert bad not in text, f"{f.name} mentions {bad}"
+
+
+def test_planner_has_no_access_to_coverage_metrics():
+    """The autonomy never reads evaluator output (ground-truth coverage)."""
+    for f in _files():
+        text = f.read_text()
+        for bad in ("metrics.json", "coverage_3mm", "evaluate("):
+            assert bad not in text, f"{f.name} references {bad}"

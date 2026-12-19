@@ -156,11 +156,93 @@ class Simulator:
                               "t": round(self.clock[robot], 3), "T_world_sensor": np.round(T_ws, 6).tolist()})
         return cid
 
-    def _collision(self, robot, hits, pose, note):
+    def _collision(self, robot, hits, pose, note, t=None):
         for name, pen in hits:
-            self.collisions.append({"t": round(self.clock[robot], 3), "robot": robot, "with": name,
+            self.collisions.append({"t": round(self.clock[robot] if t is None else float(t), 3), "robot": robot, "with": name,
                                     "penetration_m": round(pen, 4), "pose": np.round(pose, 3).tolist(),
                                     "note": note})
+
+    # ------------------------------------------------------------ robot-robot
+    def _other_pose(self, key, t):
+        """True pose of another robot at time t (it is stationary after its last logged point)."""
+        tr = self.traj[key]
+        a = np.asarray(tr)
+        return np.stack([np.interp(t, a[:, 0], a[:, j]) for j in range(1, 5)], -1)
+
+    def _rr_first_contact(self, kind, poses, times):
+        """Inline robot-robot check of a commanded motion against the other robots' true motion.
+
+        Each robot's motion is known up to its own clock (discrete-event scheduling). A motion
+        is checked against every other robot's true motion where it is known, and against its
+        current pose after that. Whichever robot moves second into a shared space is stopped at
+        first contact BEFORE its state is committed, so no motion passes through another robot.
+        Returns (index_of_first_contact or None, [(other_robot, penetration_m)]).
+        """
+        best_i, best_hit = None, []
+        times = np.asarray(times, float)
+        for other in ("rover", "drone", "head"):
+            if other == kind:
+                continue
+            # beyond the other robot's clock its motion is not known yet: it is held at its current
+            # pose (conservative reservation). If it later moves into this robot's path, that motion
+            # is checked against this robot's then-known trajectory and stopped.
+            m = np.arange(len(times))
+            Q = self._other_pose(other, times)
+            P = poses[m]
+            if "head" in (kind, other):
+                near = np.linalg.norm(P[:, :2] - Q[:, :2], axis=1) < 1.6
+            else:
+                near = np.linalg.norm(P[:, :3] - Q[:, :3], axis=1) < 2.0
+            for j in np.where(near)[0]:
+                if kind == "head":
+                    d = self.cc.robot_robot(other, Q[j], "head", P[j], self.hook_z)
+                else:
+                    d = self.cc.robot_robot(kind, P[j], other, Q[j], self.hook_z)
+                if d < 0:
+                    if best_i is None or m[j] < best_i:
+                        best_i, best_hit = int(m[j]), [(f"robot:{'crane' if other == 'head' else other}", -d)]
+                    break
+        return best_i, best_hit
+
+    def _stationary_check(self, robot, t0, t1):
+        """A waiting robot can still be hit by another robot moving during [t0, t1]: check and log."""
+        key = "head" if robot == "crane" else robot
+        if robot == "radar":
+            return
+        ts = np.arange(t0, t1, 0.25)
+        if len(ts) == 0:
+            return
+        pose = self._other_pose(key, np.array([t0]))[0]
+        i, hits = self._rr_first_contact(key, np.repeat(pose[None], len(ts), 0), ts)
+        if i is not None:
+            self._collision(robot, hits, pose, "hit by another robot while stationary", t=ts[i])
+
+    def _first_contact(self, kind, poses, times, env_poses_mask=None, hook_z=None):
+        """Earliest contact of a commanded motion with the environment, the object or another robot."""
+        if env_poses_mask is None:
+            i_env, h_env = self.cc.sweep(kind, poses, hook_z) if kind == "head" else self.cc.sweep(kind, poses)
+        else:
+            idx = np.where(env_poses_mask)[0]
+            i_env, h_env = (None, []) if len(idx) == 0 else self.cc.sweep(kind, poses[idx])
+            i_env = None if i_env is None else int(idx[i_env])
+        i_rr, h_rr = self._rr_first_contact(kind, poses, times)
+        if i_rr is not None and (i_env is None or i_rr < i_env):
+            return i_rr, h_rr
+        if i_rr is not None and i_rr == i_env:
+            return i_env, h_env + h_rr
+        return i_env, h_env
+
+    def _drone_fall(self, t_contact):
+        """A lost drone falls to the floor below its contact point (free fall, no rotor thrust)."""
+        p = self.drone.pose.copy()
+        self.traj["drone"].append([float(t_contact), *p.tolist()])
+        h = max(p[2] - DRONE_GROUND_Z, 0.0)
+        floor = p.copy()
+        floor[2] = DRONE_GROUND_Z
+        t_fall = float(np.sqrt(2 * h / 9.81))
+        self.traj["drone"].append([float(t_contact) + t_fall, *floor.tolist()])
+        self.drone.pose = floor
+        return t_fall
 
     def _adv(self, robot, dt):
         self.clock[robot] += float(dt)
@@ -172,7 +254,8 @@ class Simulator:
                 self.drone_crashed = True
                 self.drone.airborne = False
                 self._collision("drone", [("battery_depleted_forced_landing", 0.0)], self.drone.pose,
-                                "battery depleted in flight")
+                                "battery depleted in flight; drone lost")
+                self._drone_fall(self.clock["drone"])
         elif robot == "crane":
             self.crane.energy_wh -= self.rob["crane"]["head"]["power_w"] * dt / 3600
 
@@ -220,20 +303,27 @@ class Simulator:
             return {"odom": [0.0, 0.0], "stalled": True, **self._status("rover")}
         p0 = self.rover.pose.copy()
         mid, end, meas, t_turn, t_drive = self.rover.plan_segment(turn, dist)
-        path = np.concatenate([interpolate(p0, mid), interpolate(mid, end)[1:]])
-        i, hits = self.cc.sweep("rover", path)
+        seg1, seg2 = interpolate(p0, mid), interpolate(mid, end)[1:]
+        path = np.concatenate([seg1, seg2])
+        t0 = self.clock["rover"]
+        times = np.concatenate([t0 + np.linspace(0, t_turn, len(seg1)),
+                                t0 + t_turn + np.linspace(0, t_drive, len(seg2) + 1)[1:]])
+        i, hits = self._first_contact("rover", path, times)
         stalled = False
         if i is not None:
             stalled = True
             stop = max(i - 1, 0)
             frac = stop / max(len(path) - 1, 1)
-            self._collision("rover", hits, path[i], "contact during commanded move")
+            self._collision("rover", hits, path[i], "contact during commanded move; rover stopped", t=times[i])
             self.rover.pose = path[stop].copy()
             meas = [meas[0] * min(1.0, frac * 2), meas[1] * max(0.0, frac * 2 - 1)]
-            dt = (t_turn + t_drive) * frac + 1.0
+            dt = times[stop] - t0 + 1.0
         else:
+            stop = len(path) - 1
             self.rover.pose = end
             dt = t_turn + t_drive
+        if stop >= len(seg1) and t_turn > 0:      # log the turn-in-place end (exact piecewise path)
+            self.traj["rover"].append([float(times[len(seg1) - 1]), *seg1[-1].tolist()])
         self._adv("rover", dt)
         self.traj["rover"].append([self.clock["rover"], *self.rover.pose.tolist()])
         return {"odom": [float(meas[0]), float(meas[1])], "stalled": stalled, **self._status("rover")}
@@ -248,17 +338,19 @@ class Simulator:
         path = interpolate(p0, end)
         # ground contact at takeoff / landing is intended, not a collision
         on_ground = path[:, 2] <= DRONE_GROUND_Z + 0.25
-        check = path[~on_ground]
-        i, hits = (None, []) if len(check) == 0 else self.cc.sweep("drone", check)
+        times = self.clock["drone"] + np.linspace(0, dt, len(path))
+        i, hits = self._first_contact("drone", path, times, env_poses_mask=~on_ground)
         if i is not None:
-            self._collision("drone", hits, check[i], f"contact during {note}; drone lost")
-            self.drone.pose = check[i].copy()
+            self._collision("drone", hits, path[i], f"contact during {note}; drone lost", t=times[i])
+            self.drone.pose = path[i].copy()
+            dt = times[i] - self.clock["drone"] + self._drone_fall(times[i])
             self.drone_crashed = True
             self.drone.airborne = False
         else:
             self.drone.pose = end
         self._adv("drone", dt)
-        self.traj["drone"].append([self.clock["drone"], *self.drone.pose.tolist()])
+        if self.traj["drone"][-1][0] < self.clock["drone"]:      # (a fall may already be logged)
+            self.traj["drone"].append([self.clock["drone"], *self.drone.pose.tolist()])
         baro = self.drone.pose[2] + self.rng.normal(0, 0.05)
         return {"odom": [float(v) for v in meas], "baro_z": float(baro), **self._status("drone")}
 
@@ -341,12 +433,23 @@ class Simulator:
         frac = np.clip(s / np.maximum(durs, 1e-9), 0, 1)
         axes = start + frac * (target - start)
         poses = np.concatenate([axes, np.zeros((n, 1))], 1)
-        i, hits = self.cc.sweep("head", poses, self.hook_z)
+        i, hits = self._first_contact("head", poses, self.clock["crane"] + s[:, 0], hook_z=self.hook_z)
         if i is not None:
-            self._collision("crane", hits, poses[i], "sensor head / rope contact during crane move")
+            self._collision("crane", hits, poses[i], "sensor head / rope contact during crane move",
+                            t=self.clock["crane"] + float(s[i, 0]))
             axes = axes[: max(i, 1)]
             T = T * max(i - 1, 0) / max(n - 1, 1)
+        # log every axis-stop instant inside the executed part: the logged path is then the exact
+        # piecewise-linear joint-space trajectory (used by the viewer and the robot-robot checks)
+        t_exec = T if i is None else float(s[max(len(axes) - 1, 0), 0])
+        t_c0 = self.clock["crane"]
+        for tk in sorted({float(x) for x in durs if 0 < x < t_exec}):
+            fk = np.clip(tk / np.maximum(durs, 1e-9), 0, 1)
+            ak = start + fk * (target - start)
+            self.traj["head"].append([t_c0 + tk, ak[0] + c.sway[0], ak[1] + c.sway[1], ak[2], c.tilt[2]])
         c.bridge, c.trolley, c.head_z = axes[-1]
+        if t_exec > 0:
+            self.traj["head"].append([t_c0 + t_exec, *self._head_pose().tolist()])
         self.world.set_crane(c.bridge, c.trolley)
         c.settle()
         self._adv("crane", T + settle)
@@ -367,6 +470,7 @@ class Simulator:
         if robot not in self.clock:
             raise RequestError("unknown robot")
         if until > self.clock[robot]:
+            self._stationary_check(robot, self.clock[robot], until)
             self._adv(robot, until - self.clock[robot])
             key = {"crane": "head"}.get(robot, robot)
             if key in self.traj:
@@ -400,14 +504,22 @@ class Simulator:
                 d = self.cc.robot_robot(a, P[a][i], b, P[b][i], self.hook_z)
                 if d < 0 and i - last > 4:
                     events.append({"t": float(ts[i]), "robot": a, "with": b, "penetration_m": round(-d, 4),
-                                   "pose": np.round(P[a][i], 3).tolist(), "note": "robot-robot (post-hoc)"})
+                                   "pose": np.round(P[a][i], 3).tolist(), "note": "robot-robot (post-run audit)"})
                     last = i
                 elif d < 0:
                     last = i
         return events
 
     def finish(self, report):
-        self.collisions.extend(self._robot_robot())
+        # bring every robot to the mission end so each robot's final idle period is also checked
+        t_end = max(self.clock.values())
+        for r in ("rover", "drone", "crane"):
+            self.wait(r, t_end)
+        audit = self._robot_robot()
+        inline_rr = [c for c in self.collisions if str(c["with"]).startswith("robot:")]
+        # independent cross-check: anything the audit finds that the inline check did not is logged too
+        missed = [e for e in audit if not any(abs(e["t"] - c["t"]) < 2.0 for c in inline_rr)]
+        self.collisions.extend(missed)
         self.out.mkdir(parents=True, exist_ok=True)
         truth = {"note": "TRUTH LOG - written by the simulator for the evaluator only; never read by autonomy",
                  "clocks": self.clock, "mission_time_s": max(self.clock.values()),
@@ -419,8 +531,11 @@ class Simulator:
             json.dump(truth, f)
         with open(self.out / "collision_log.json", "w") as f:
             json.dump({"collision_count": len(self.collisions), "events": self.collisions,
-                       "method": "sphere proxies, swept at <= 5 cm, inline for robot-environment, "
-                                 "post-hoc 0.5 s time-synchronised for robot-robot"}, f, indent=1)
+                       "robot_robot_audit": {"events_found": len(audit), "not_caught_inline": len(missed)},
+                       "method": "sphere proxies swept at <= 5 cm against hangar, object, crane and the other "
+                                 "robots' true time-synchronised motion, inline before each motion is committed "
+                                 "(robot stops / drone is lost at first contact); independent post-run 0.5 s "
+                                 "robot-robot audit as a cross-check"}, f, indent=1)
         return {"mission_time_s": round(max(self.clock.values()), 3)}
 
     def handle(self, req):
