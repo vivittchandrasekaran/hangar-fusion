@@ -1,0 +1,75 @@
+# Robot / platform configuration. Basis tags as in sensors.yaml.
+
+rover:
+  manufacturer: Clearpath Robotics
+  model: Jackal UGV
+  datasheet: https://clearpathrobotics.com/jackal-small-unmanned-ground-vehicle/
+  urdf_source: https://github.com/jackal/jackal (jackal_description, BSD-3)
+  drive: skid-steer 4x4 (simulated as differential drive with slip)
+  dimensions_m: {value: [0.508, 0.430, 0.250], basis: datasheet}
+  mass_kg: {value: 17.0, basis: datasheet}
+  max_payload_kg: {value: 20.0, basis: datasheet}
+  payload_kg: {value: 2.6, basis: "derived - Mid-360 0.265 + D455 0.103 + mast/bracket 1.2 (estimate) + Jetson Orin NX box 1.0 (estimate)"}
+  max_speed_mps: {value: 2.0, basis: datasheet}
+  sim_speed_mps: 1.0          # operational limit near the object
+  accel_mps2: {value: 1.0, basis: "estimate"}
+  yaw_rate_dps: {value: 90, basis: "estimate"}
+  battery_wh: {value: 270, basis: "estimate - Jackal standard Li-ion pack as historically published; verify"}
+  runtime_h: {value: 4.0, basis: "datasheet - basic usage"}
+  base_power_w: {value: 67.5, basis: "derived - 270 Wh / 4 h basic usage"}
+  payload_power_w: {value: 25.0, basis: "derived - Mid-360 6.5 + D455 3.5 + Orin NX 15"}
+  charge_time_h: {value: 4.0, basis: "estimate - not published on product page"}
+  reserve_fraction: 0.2
+  footprint_radius_m: 0.36    # circumscribed radius of 0.508 x 0.430 + margin
+  height_m: 0.75              # top of mast-mounted Mid-360
+  mounts:                     # sensor pose in base_link (x fwd, y left, z up), rpy deg
+    rover_lidar: {xyz: [0.0, 0.0, 0.70], rpy: [0, 0, 0]}
+    rover_depth: {xyz: [0.20, 0.0, 0.52], rpy: [0, -40, 0]}   # pitched UP 40 deg (negative pitch = nose up in ROS convention)
+
+drone:
+  manufacturer: Holybro
+  model: X500 V2 PX4 Development Kit (Pixhawk 6C)
+  datasheet: https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2
+  model_source: https://github.com/PX4/PX4-gazebo-models (x500_base meshes, BSD-3)
+  wheelbase_m: {value: 0.50, basis: datasheet}
+  frame_mass_kg: {value: 0.61, basis: datasheet}
+  max_payload_kg: {value: 1.0, basis: "datasheet - ~1 kg with 4S 5000 mAh at 70 % throttle"}
+  payload_kg: {value: 0.42, basis: "derived - D455 0.103 + Raspberry Pi 5 + case 0.12 (estimate) + DWM3001CDK 0.02 + mount 0.18 (estimate)"}
+  hover_time_unloaded_min: {value: 18, basis: "datasheet - 5000 mAh, no payload"}
+  hover_time_loaded_min: {value: 12.6, basis: "derived - 18 * (1.6 kg / 2.02 kg)^1.5 (momentum theory scaling, AUW estimate 1.6 kg unloaded)"}
+  usable_fraction: 0.8        # land with 20 % reserve -> ~10 min usable per pack
+  battery: 4S 5000 mAh LiPo (74 Wh)
+  battery_packs: 1            # no human battery swaps (Rule 10): drone recharges in place on a contact-charging pad
+  pack_charge_time_min: {value: 70, basis: "derived - 1C charge of 5000 mAh pack from 20 % plus balancing"}
+  max_speed_mps: 2.0          # indoor operational limit (PX4 MPC_XY_VEL_MAX default 12)
+  max_climb_mps: 1.0
+  accel_mps2: 1.5
+  rotor_envelope_radius_m: 0.45   # 500 mm wheelbase + 10" props -> ~0.38 m + margin
+  height_m: 0.30
+  mounts:
+    drone_depth: {xyz: [0.12, 0.0, -0.05], rpy: [0, 30, 0]}   # pitched DOWN 30 deg
+    drone_uwb_tag: {xyz: [0.0, 0.0, 0.08], rpy: [0, 0, 0]}
+
+crane:
+  description: Existing hangar double-girder overhead crane (in Hangar_model.stl). Not charged in BOM.
+  speeds_basis: "estimate - organisers publish no crane speeds; values are typical for VFD-controlled bridge cranes with creep speed"
+  bridge_speed_mps: 0.5
+  trolley_speed_mps: 0.33
+  hoist_speed_mps: 0.083      # 5 m/min
+  accel_mps2: 0.2
+  settle_time_s: 4.0          # residual sway settle with four-fall reeving
+  bridge_x_range_m: [-36.0, 36.0]
+  trolley_y_range_m: [-33.0, 33.0]
+  parked_bridge_x_m: -12.0
+  parked_trolley_y_m: 6.0
+  hook_bottom_z_m: 19.5
+  head:
+    description: Sensor head on four-fall reeving under the hook; carries Zivid 2+ LR110 + MTi-630R + battery + Wi-Fi client
+    size_m: [0.60, 0.60, 0.40]
+    mass_kg: 28.0
+    zivid_offset_below_head_m: 0.25   # camera lens below head frame
+    battery_wh: 1280                  # 24 V 50 Ah LiFePO4
+    power_w: 45                       # Zivid ~30 + IMU + Wi-Fi + DC/DC losses
+    residual_tilt_sigma_deg: [0.15, 0.15, 0.25]   # estimate - residual roll/pitch/yaw of the settled head on four-fall reeving
+    min_head_z_m: 0.8
+    max_head_z_m: 18.5

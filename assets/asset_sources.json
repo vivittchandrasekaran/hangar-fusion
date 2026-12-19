@@ -1,0 +1,43 @@
+{
+ "jackal.glb": {
+  "source": "https://github.com/jackal/jackal (jackal_description meshes)",
+  "license": "BSD-3-Clause",
+  "status": "official product mesh"
+ },
+ "x500.glb": {
+  "source": "https://github.com/PX4/PX4-gazebo-models (x500_base meshes)",
+  "license": "BSD-3-Clause",
+  "status": "official PX4 model of the Holybro X500 (decimated)"
+ },
+ "d455.glb": {
+  "source": "https://github.com/IntelRealSense/realsense-ros (realsense2_description d455.stl)",
+  "license": "Apache-2.0",
+  "status": "official product mesh"
+ },
+ "mid360.glb": {
+  "source": "Livox Mid-360 mesh from open-source simulation package (pb_rm_simulation)",
+  "license": "MIT",
+  "status": "community mesh of the product"
+ },
+ "zivid2plus.glb": {
+  "source": "https://github.com/zivid/zivid-ros (zivid_description)",
+  "license": "BSD-3-Clause",
+  "status": "official product mesh"
+ },
+ "crane_head.glb": {
+  "source": "procedural sensor-head enclosure + official Zivid mesh",
+  "status": "design model"
+ },
+ "iwr6843isk.glb": {
+  "source": "procedural from TI board dimensions",
+  "status": "PROCEDURAL - no official CAD published"
+ },
+ "dwm3001cdk.glb": {
+  "source": "procedural from Qorvo board dimensions",
+  "status": "PROCEDURAL - no official CAD published"
+ },
+ "scan_pattern": {
+  "source": "Livox Mid-360 non-repetitive pattern CSV (Livox laser simulation)",
+  "license": "MIT"
+ }
+}

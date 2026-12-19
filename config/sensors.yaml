@@ -1,0 +1,233 @@
+# HANGAR-FUSION sensor configuration (challenge Rule 2 deliverable).
+#
+# Every value is tagged with its basis:
+#   datasheet  - copied from the manufacturer's public product page / datasheet (URL given)
+#   derived    - calculated from datasheet values (calculation given)
+#   estimate   - engineering estimate where the manufacturer publishes no value (basis given)
+# The simulator reads `sim` blocks. `sim` values are deliberately more conservative than the
+# best-case datasheet values (challenge brief: "use realistic sensor tolerances").
+# Native resolutions are reduced in simulation for CPU budget; acquisition TIME is kept at the
+# real value, so only point density changes (see docs/assumptions.md).
+
+sensors:
+
+  radar_west:
+    &radar
+    manufacturer: Texas Instruments
+    model: IWR6843ISK (60-64 GHz mmWave sensor EVM, long-range antenna)
+    datasheet: https://www.ti.com/tool/IWR6843ISK
+    type: fmcw_radar
+    quantity_note: one of 2 identical units (radar_west, radar_east)
+    fov_azimuth_deg: {value: 120, basis: datasheet}
+    fov_elevation_deg: {value: 30, basis: datasheet}
+    antennas: {value: "3 TX / 4 RX", basis: datasheet}
+    frequency_ghz: {value: "60-64", basis: datasheet}
+    max_range_m: {value: 50.0, basis: "estimate - chirp configuration chosen for this design (256 ADC samples, 0.2 m range resolution -> 51 m); TI does not state a fixed range for the EVM"}
+    range_resolution_m: {value: 0.2, basis: "derived - c/(2B) with B = 750 MHz sweep bandwidth"}
+    azimuth_resolution_deg: {value: 14.3, basis: "derived - 2/N_virtual rad with 8 azimuth virtual channels"}
+    elevation_resolution_deg: {value: 29.0, basis: "derived - only 2 elevation virtual rows; elevation is very coarse"}
+    frame_rate_hz: {value: 10, basis: "estimate - typical TI out-of-box demo configuration"}
+    static_clutter_removal: {value: false, basis: "design - static clutter removal is DISABLED so stationary objects are reported"}
+    mass_kg: {value: 0.05, basis: "estimate - bare EVM PCB, no mass published"}
+    power_w: {value: 2.5, basis: "estimate - USB-powered EVM; TI lists on-board power monitoring but no figure"}
+    environmental: "Phenomenological model. Sparse CFAR-style detections, multipath and false alarms are modelled statistically, not by EM simulation."
+    sim:
+      ray_step_deg: 1.0          # angular sampling of the scene before cell aggregation
+      range_noise_m: 0.08
+      azimuth_noise_deg: 3.0
+      elevation_noise_deg: 8.0
+      detection_probability: 0.8
+      false_alarms_per_frame: 3.0
+      max_detections_per_frame: 500   # estimate - TI mmWave SDK demo output list size is configurable
+      min_report_range_m: 8.0         # cfarFovCfg range gate (SDK 3.x) suppresses near catwalk/guardrail clutter
+      frames_per_dwell: 20
+
+  radar_east:
+    <<: *radar
+    quantity_note: second of 2 identical units
+
+  rover_lidar:
+    manufacturer: Livox
+    model: Mid-360
+    datasheet: https://www.livoxtech.com/mid-360/specs
+    type: lidar
+    fov_horizontal_deg: {value: 360, basis: datasheet}
+    fov_vertical_deg: {value: [-7, 52], basis: datasheet}
+    range_m: {value: [0.1, 40.0], basis: "datasheet - 0.1 m blind zone; 40 m @ 10 % reflectivity (70 m @ 80 %)"}
+    range_precision_1sigma_m: {value: 0.02, basis: "datasheet - <= 2 cm @ 10 m (<= 3 cm @ 0.2 m)"}
+    angular_precision_1sigma_deg: {value: 0.15, basis: "datasheet - < 0.15 deg"}
+    point_rate_hz: {value: 200000, basis: datasheet}
+    frame_rate_hz: {value: 10, basis: datasheet}
+    scan_pattern: {value: assets/sensors/mid360_scan_pattern.csv, basis: "Livox non-repetitive pattern file from the Livox laser simulation (MIT licence)"}
+    built_in_imu: {value: ICM40609, basis: datasheet}
+    mass_kg: {value: 0.265, basis: datasheet}
+    dimensions_mm: {value: [65, 65, 60], basis: datasheet}
+    power_w: {value: 6.5, basis: datasheet}
+    environmental: "Matte surfaces assumed ~10-50 % reflectivity, so the 40 m figure is used."
+    sim:
+      range_noise_m: 0.025       # more conservative than 2 cm datasheet value
+      angular_noise_deg: 0.15
+      max_range_m: 40.0
+      min_range_m: 0.1
+      integration_s: 0.5         # one scan = 0.5 s of pattern (100 k points real)
+      sim_points_per_scan: 30000 # reduced for CPU; timing unchanged
+
+  rover_depth:
+    &d455
+    manufacturer: Intel RealSense
+    model: D455 depth camera
+    datasheet: https://www.intelrealsense.com/depth-camera-d455/
+    datasheet_pdf: https://www.intelrealsense.com/wp-content/uploads/2022/11/Intel-RealSense-D400-Series-Datasheet-November-2022.pdf
+    type: active_stereo_depth
+    fov_deg: {value: [87, 58], basis: "datasheet - depth H x V"}
+    resolution: {value: [1280, 720], basis: "datasheet - depth"}
+    range_m: {value: [0.6, 6.0], basis: "datasheet - ideal range 0.6-6 m"}
+    baseline_m: {value: 0.095, basis: datasheet}
+    depth_rms_error: {value: "< 2 % at 4 m", basis: datasheet}
+    frame_rate_hz: {value: 30, basis: "datasheet supports up to 90; 30 used"}
+    built_in_imu: {value: Bosch BMI055, basis: datasheet}
+    rgb_fov_deg: {value: [90, 65], basis: "datasheet - RGB sensor H x V (global shutter OV9782)"}
+    rgb_resolution: {value: [1280, 800], basis: datasheet}
+    mass_kg: {value: 0.103, basis: "estimate - typical published unit mass; verify"}
+    dimensions_mm: {value: [124, 29, 26], basis: "datasheet (matches Intel URDF mesh)"}
+    power_w: {value: 3.5, basis: "estimate - USB 3 bus powered, typical"}
+    environmental: "Plain matte surfaces lack texture; the IR projector supplies texture, valid only at short range indoors."
+    sim:
+      width_px: 320              # native 1280 -> 1/4 per axis for CPU
+      height_px: 180
+      subpixel_disparity: 0.15   # sigma_z = z^2 * subpixel / (f_px * baseline); 0.08 is Intel's best case
+      max_range_m: 6.0
+      min_range_m: 0.6
+      dropout_probability: 0.03
+      max_confident_sigma_m: 0.025   # points with predicted sigma above this are not exported
+
+  drone_depth:
+    <<: *d455
+
+  crane_zivid:
+    manufacturer: Zivid
+    model: Zivid 2+ LR110 structured-light 3D camera
+    datasheet: https://www.zivid.com/zivid-2-plus-lr110
+    type: structured_light
+    working_distance_m: {value: [0.7, 1.7], basis: "datasheet - 70-170 cm max, 80-140 cm typical"}
+    focus_distance_m: {value: 1.1, basis: datasheet}
+    fov_at_1100mm_m: {value: [1.09, 0.85], basis: datasheet}
+    fov_deg: {value: [52.7, 42.2], basis: "derived - 2*atan(0.545/1.1), 2*atan(0.425/1.1)"}
+    resolution: {value: [2448, 2048], basis: "derived - 5 MP; 440 um spatial resolution at 1.1 m (datasheet) / 1.09 m"}
+    spatial_resolution_um_at_1100mm: {value: 440, basis: datasheet}
+    trueness: {value: "> 99.65 % (error < 0.35 % of distance)", basis: datasheet}
+    point_precision_mm: {value: 0.26, basis: "Zivid published figure quoted in organiser sample BOM; not on current product page"}
+    acquisition_time_s: {value: 1.0, basis: "estimate - 'fast capture'; includes multi-exposure HDR, not published for LR110"}
+    mass_kg: {value: 0.88, basis: "estimate - Zivid 2+ family typical; verify"}
+    power_w: {value: 30, basis: "estimate - Zivid 2+ family typical peak; verify"}
+    mesh: {value: assets/sensors/zivid_2_plus.stl, basis: "zivid-ros zivid_description (BSD-3)"}
+    sim:
+      width_px: 408              # native 2448 -> 1/6 per axis (spacing ~2.6 mm at 1.1 m)
+      height_px: 342
+      point_noise_m: 0.0004      # conservative vs 0.26 mm
+      trueness_scale_sigma: 0.0012   # per-capture depth scale bias, 0.35 % = ~3 sigma
+      min_range_m: 0.7
+      max_range_m: 1.7
+      max_incidence_deg: 70
+
+  uwb_anchor_1: &uwb
+    manufacturer: Qorvo
+    model: DWM3001CDK (DW3110 UWB module dev kit)
+    datasheet: https://www.qorvo.com/products/p/DWM3001CDK
+    type: uwb_ranging
+    ranging_accuracy_m: {value: 0.10, basis: "datasheet class - Qorvo states ~10 cm ranging accuracy for DW3000 family"}
+    update_rate_hz: {value: 10, basis: "estimate - two-way ranging cycle over 4 anchors"}
+    max_range_m: {value: 60, basis: "estimate - indoor line-of-sight, channel 5; vendor demos ~ tens of metres"}
+    mass_kg: {value: 0.02, basis: estimate}
+    power_w: {value: 0.5, basis: estimate}
+    sim:
+      los_noise_m: 0.08
+      nlos_bias_m: [0.3, 1.5]    # positive bias when the direct path is blocked
+      nlos_extra_noise_m: 0.3
+      packet_loss: 0.05
+      packet_loss_far: 0.4       # beyond 40 m
+      survey_error_m: 0.02       # anchor survey (total station) uncertainty
+  uwb_anchor_2: {<<: *uwb}
+  uwb_anchor_3: {<<: *uwb}
+  uwb_anchor_4: {<<: *uwb}
+  drone_uwb_tag: {<<: *uwb}
+
+  drone_fc_imu:
+    manufacturer: Holybro
+    model: Pixhawk 6C flight controller (IMU + barometer, part of X500 V2 kit)
+    datasheet: https://docs.holybro.com/autopilot/pixhawk-6c/technical-specification
+    type: imu
+    sim:
+      vio_drift_fraction: 0.01   # visual-inertial odometry drift, 1 % of distance (with D455 imagery)
+      yaw_drift_deg_per_m: 0.05
+
+  rover_wheel_odometry:
+    manufacturer: Clearpath Robotics
+    model: Jackal integrated wheel encoders
+    datasheet: https://clearpathrobotics.com/jackal-small-unmanned-ground-vehicle/
+    type: wheel_encoder
+    sim:
+      slip_fraction: 0.02        # skid-steer slip, 2 % of distance
+      yaw_error_fraction: 0.01
+
+  rover_imu:
+    manufacturer: Clearpath Robotics
+    model: Jackal integrated IMU
+    datasheet: https://clearpathrobotics.com/jackal-small-unmanned-ground-vehicle/
+    type: imu
+    sim:
+      gyro_yaw_drift_deg_per_min: 0.5
+
+  crane_bridge_laser:
+    &dl100
+    manufacturer: SICK
+    model: DL100 Pro long-range laser distance sensor (with reflector)
+    datasheet: https://www.sick.com/us/en/catalog/products/distance-sensors/long-range-distance-sensors/dl100-pro/c/g176271
+    type: laser_distance
+    sim:
+      noise_m: 0.001             # repeatability class
+      bias_m: 0.002              # accuracy class
+  crane_trolley_laser: {<<: *dl100}
+
+  crane_hoist_encoder:
+    manufacturer: SICK
+    model: AFM60 absolute multiturn encoder on hoist drum
+    datasheet: https://www.sick.com/us/en/catalog/products/motion-control-sensors/absolute-encoders/afm60/c/g245600
+    type: encoder
+    sim:
+      noise_m: 0.002             # includes rope stretch/winding uncertainty
+      bias_m: 0.003
+
+  crane_head_imu:
+    manufacturer: Movella (Xsens)
+    model: MTi-630R AHRS
+    datasheet: https://www.movella.com/products/sensor-modules/xsens-mti-600-series
+    type: ahrs
+    roll_pitch_accuracy_deg: {value: 0.2, basis: "datasheet - dynamic roll/pitch 0.2 deg RMS"}
+    sim:
+      roll_pitch_noise_deg: 0.2
+      yaw_noise_deg: 0.3         # yaw from crane geometry + four-fall reeving, not magnetometer
+      sway_mm: 2.0
+
+# Perception sensor inventory (Rule 4, max 20). Counted conservatively: platform-internal
+# proprioceptive sensors (wheel encoders, IMUs) and UWB radios are counted.
+inventory:
+  - {id: radar_west, product: TI IWR6843ISK, count: 1}
+  - {id: radar_east, product: TI IWR6843ISK, count: 1}
+  - {id: rover_lidar, product: Livox Mid-360 (incl. built-in IMU), count: 1}
+  - {id: rover_depth, product: Intel RealSense D455 (incl. built-in IMU), count: 1}
+  - {id: drone_depth, product: Intel RealSense D455 (incl. built-in IMU), count: 1}
+  - {id: crane_zivid, product: Zivid 2+ LR110, count: 1}
+  - {id: uwb_anchor_1, product: Qorvo DWM3001CDK, count: 1}
+  - {id: uwb_anchor_2, product: Qorvo DWM3001CDK, count: 1}
+  - {id: uwb_anchor_3, product: Qorvo DWM3001CDK, count: 1}
+  - {id: uwb_anchor_4, product: Qorvo DWM3001CDK, count: 1}
+  - {id: drone_uwb_tag, product: Qorvo DWM3001CDK, count: 1}
+  - {id: drone_fc_imu, product: Holybro Pixhawk 6C (IMU/baro), count: 1}
+  - {id: rover_wheel_odometry, product: Jackal wheel encoders, count: 1}
+  - {id: rover_imu, product: Jackal IMU, count: 1}
+  - {id: crane_bridge_laser, product: SICK DL100 Pro, count: 1}
+  - {id: crane_trolley_laser, product: SICK DL100 Pro, count: 1}
+  - {id: crane_hoist_encoder, product: SICK AFM60, count: 1}
+  - {id: crane_head_imu, product: Movella MTi-630R, count: 1}
+  # The X500 kit's M8N GPS is NOT installed (no GPS indoors) and is not counted.

@@ -1,0 +1,65 @@
+# Installation layout (surveyed, known to the autonomy) and mission budgets.
+# These settings are identical for every object (Rule 10: no per-object tuning).
+
+seed: 7
+
+installation:
+  # Fixed radars on brackets at the top of the 6 m catwalk guardrail posts, short walls.
+  # pose: xyz [m], rpy [deg] (yaw about z, pitch positive = nose DOWN in this file for readability)
+  radars:
+    radar_west: {xyz: [-38.40, 0.0, 7.40], yaw_deg: 0.0, pitch_down_deg: 10.0}
+    radar_east: {xyz: [38.40, 0.0, 7.40], yaw_deg: 180.0, pitch_down_deg: 10.0}
+  uwb_anchors:            # on catwalk guardrails at two elevations (better vertical DOP)
+    uwb_anchor_1: [-20.0, -34.45, 7.35]
+    uwb_anchor_2: [20.0, 34.45, 7.35]
+    uwb_anchor_3: [20.0, -34.45, 13.35]
+    uwb_anchor_4: [-20.0, 34.45, 13.35]
+  rover_dock: {xyz: [-36.5, -33.5, 0.0], yaw_deg: 0.0}
+  drone_pad: {xyz: [-36.5, -31.0, 0.0], yaw_deg: 0.0}
+  # AprilTag 36h11 fiducials (printed on aluminium composite), surveyed by total station.
+  fiducials:
+    - {id: 0, size_m: 0.40, xyz: [-36.5, -31.0, 0.005], normal: [0, 0, 1], note: drone pad}
+    - {id: 1, size_m: 0.80, xyz: [-39.99, -32.0, 2.0], normal: [1, 0, 0], note: west wall}
+    - {id: 2, size_m: 0.80, xyz: [-39.99, -28.0, 2.0], normal: [1, 0, 0], note: west wall}
+    - {id: 3, size_m: 0.80, xyz: [-39.99, -24.0, 2.0], normal: [1, 0, 0], note: west wall}
+    - {id: 4, size_m: 0.80, xyz: [-34.0, -35.99, 2.0], normal: [0, 1, 0], note: south wall}
+
+mapping:
+  coarse_voxel_m: 0.25
+  rover_clearance_m: 0.25
+  drone_clearance_m: 1.0
+  hangar_removal_margin_m: 0.05     # points closer than this (+3 sigma) to the KNOWN hangar are removed
+
+mission:
+  max_sim_time_s: 21600             # hard stop 6 h simulated
+  radar_dwell_s: 2.0
+  rover:
+    lidar_every_m: 3.0
+    explore_max_goals: 25
+    perimeter_standoff_m: 2.5
+    max_views: 70
+  drone:
+    survey_margin_m: 3.0
+    standoff_m: 2.0
+    max_views: 160
+    max_altitude_m: 17.0            # stays below the crane keep-out band (hook at 19.5 m)
+  crane:
+    standoff_m: 1.15                # Zivid LR110 focus distance ~1.1 m
+    overlap: 0.20
+    max_captures: 2400
+    max_time_s: 19800               # 5.5 h of crane time
+    exclusion_radius_m: 4.0         # drone keeps this horizontal distance from the hoist line
+  nbv:
+    min_gain_voxels: 4
+    max_rounds: 3
+
+fusion:
+  zivid_voxel_m: 0.0025
+  depth_voxel_m: 0.006
+  lidar_voxel_m: 0.02
+  icp_max_corr_m: 0.03
+  icp_prior_sigma_scale: 1.0
+  sor_neighbors: 12
+  sor_std_ratio: 3.0
+  # When a precise (Zivid) point exists within this radius, coarse points are not exported.
+  coarse_suppression_radius_m: 0.02

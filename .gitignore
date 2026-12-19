@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+scratch/
+outputs/*
+!outputs/.gitkeep
+data/scan.ply
+data/challenge.pdf
+*.log
+.DS_Store
