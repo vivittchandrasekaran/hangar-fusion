@@ -9,3 +9,4 @@
 7. **Robots and sensors.** Robots are not rendered into each other's sensor data. Robot-robot collisions are checked after the run on time-synchronised trajectories, not inline.
 8. **Crane rendering.** The crane bridge and trolley geometry move in the simulator (ray casting and collision), but the viewer draws them only in the parked pose from the hangar STL.
 9. **Procedural models.** TI and Qorvo boards are procedural models at datasheet dimensions, because no official CAD is published (Rule 16 PARTIAL).
+10. **Rover D455 not exported on the B787.** The rover D455 feeds the occupancy map, but on the B787 none of its points passed the 25 mm predicted-sigma export filter. The wing and belly undersides are 3–5 m from the camera, where D455 depth noise is 2–7 cm.

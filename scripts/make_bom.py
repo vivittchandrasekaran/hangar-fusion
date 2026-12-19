@@ -312,6 +312,8 @@ def build(run_dir: Path, out: Path):
         "<b>Limitations.</b> Vertical and downward-facing surfaces (fuselage sides and belly, fin sides, nacelles, gear) are "
         "seen only by the D455 cameras and the LiDAR, whose noise and pose errors (centimetre level) rarely reach the 3 mm "
         "criterion; the 3 mm score is therefore dominated by the crane-reachable upward surfaces and by crane time. "
+        + ("Rover D455 views feed the occupancy map, but none of their points passed the 25 mm confidence filter in this "
+           "export (undersides are 3 to 5 m from the camera). " if "rover_depth" not in ps else "") +
         "Sensor models are phenomenological (no multipath ray tracing for radar or UWB); the as-built hangar is assumed to "
         "match its STL; robots are not rendered in each other's sensor data. Platform clocks: "
         + ", ".join(f"{k} {v / 3600:.2f} h" for k, v in clocks.items()) + ".",

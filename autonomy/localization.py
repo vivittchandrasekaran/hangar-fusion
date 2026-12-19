@@ -59,7 +59,7 @@ class RoverLocalizer:
             J = np.stack([n[m, 0], n[m, 1], n[m, 0] * -c[:, 1] + n[m, 1] * c[:, 0]], 1)
             rr = r[m]
             k = max(0.05, gate / 3)
-            w = np.where(np.abs(rr) < k, 1.0, k / np.abs(rr))  # Huber
+            w = np.where(np.abs(rr) < k, 1.0, k / np.maximum(np.abs(rr), 1e-12))  # Huber
             H = J.T @ (J * w[:, None])
             if np.linalg.cond(H) > 1e6:
                 return False
