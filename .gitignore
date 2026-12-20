@@ -9,3 +9,4 @@ data/scan.ply
 data/challenge.pdf
 *.log
 .DS_Store
+data/b787_10.stl

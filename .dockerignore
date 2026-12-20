@@ -15,3 +15,4 @@ assets/robots/*.stl
 assets/sensors/*.stl
 *.log
 .DS_Store
+data/b787_10.stl
