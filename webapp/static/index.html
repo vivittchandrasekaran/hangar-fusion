@@ -447,9 +447,8 @@ function showProgress(st){
   el.innerHTML = `<h3>${st.state === 'QUEUED' ? 'Your mission is queued' + (st.queue_position ? ` (position ${st.queue_position})` : '') : 'Mission running — step ' + i + ' of 7'}</h3>
     <div class="note">${PHASE_TXT[ph] || ''}</div>
     <div class="steps">${PHASES.slice(1,8).map((p,k)=>`<span class="${k+1<i?'done':(k+1===i?'now':'')}">${p.replace('_',' ').toLowerCase()}</span>`).join('')}</div>
-    <div class="note">${mins!==null?`Running for ${mins} min of real time`:''}${st.simulated_time_s?` · ${(st.simulated_time_s/3600).toFixed(2)} h of simulated mission time`:''}.
-    Small objects take ~5 min, an airliner ~35–45 min. The 3D replay, metrics and downloads appear here automatically when it finishes — you can keep this page open or come back later with the same link.</div>
-    <pre>${tail.slice(-8).join('\n')}</pre>`;
+    <div class="note">${mins!==null?`Running for ${mins} min of real time${st.simulated_time_s?` · ${(st.simulated_time_s/3600).toFixed(2)} h of simulated mission time`:''}. `:''}Small objects take ~5 min, an airliner ~35–45 min. The 3D replay, metrics and downloads appear here automatically when it finishes — you can keep this page open or come back later with the same link.</div>
+    ${tail.length ? `<pre>${tail.slice(-8).join('\n')}</pre>` : ''}`;
   el.style.display = 'block';
 }
 function fmt(v, d, suf){ return v==null ? '–' : (+v).toFixed(d)+suf; }

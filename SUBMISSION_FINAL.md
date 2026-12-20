@@ -10,11 +10,18 @@
 | BOM + system write-up PDF | `submission/HangarFusion_BOM_and_System_Writeup.pdf` |
 | Sensor configuration (FoV, range, resolution, noise, datasheet links) | `config/sensors.yaml` |
 | 17-rule compliance matrix | `docs/compliance.md` |
-| Viewer evidence (Rule 16/17) | `docs/evidence/01..05*.png` |
+| Viewer evidence (Rule 16/17) | `docs/evidence/01..05*.png` (local), `06..08*.png` (public site, Chrome) |
 
 ## Using the public simulation (judges)
 
-1. Open http://34.27.81.117, choose an STL (hangar frame, metres), click **Upload & run mission**.
+0. **No upload needed:** click **▶ Watch B787 Demo — No Upload Required**. It replays the completed B787-10
+   benchmark mission from its recorded simulator data (banner: *prerecorded benchmark demo*; not a new run), with
+   the 1.5 M-point preview, metrics, collision log and a link to the full 1.54 GB `scan.ply` on the GitHub release.
+1. Open http://34.27.81.117, choose an STL (hangar frame, metres), click **Upload & run mission**. Right after the
+   upload the object (display only; never given to the autonomy) and all robots, crane, radars, UWB anchors,
+   AprilTags, pad and dock are shown at their mission-start poses, with a live progress panel (queue position,
+   phase, elapsed time, log). Replay controls stay disabled until real replay data exists; when the mission
+   completes, the replay loads and starts automatically. The speed selector only changes the replay animation.
 2. Keep the private link shown (`/#job=<id>`); runs are queued and executed one at a time.
 3. When the state is COMPLETED, download `scan.ply` and `run_report.json` from the Downloads list, and press ▶
    to replay the run (crane, robots, fields of view, captures, collisions).
@@ -44,6 +51,7 @@ All runs: same code and configuration, seed 7, evaluated by `evaluation/evaluate
 | Independent helicopter-like object (new pose, 37° yaw) | Docker linux/amd64 on the Mac | 31.15 % | 90.25 % | 11.34 mm | 3,617,328 | 1.18 h | 0 |
 | Independent helicopter-like object | **public site** (GCE e2-standard-4) | 28.67 % | 90.96 % | 12.01 mm | 3,553,617 | 1.39 h | 0 (audit 0) |
 | Rotated small aircraft (queued 2nd job) | **public site** | 31.83 % | 95.59 % | 9.10 mm | 9,223,512 | 2.61 h | 0 |
+| B787-10 uploaded through the browser | **public site** | 25.60 % | 89.83 % | 5.49 mm | 89,547,487 | 5.61 h | 0 |
 
 B787 wall time 16.7 min (Mac M-series, 8 cores). Peak RAM: 5.07 GB (autonomy + evaluator process, B787);
 helicopter: 1.2 GB + 0.5 GB simulator.
@@ -99,7 +107,10 @@ Done on 2026-12-19 from outside the server (the developer's Mac over the interne
 * Results differ slightly between machines for the same object and seed (helicopter: 31.15 % in Docker on the Mac,
   28.67 % on the cloud VM; small aircraft 30.80 % vs 31.83 %) because of floating-point and multithreading
   differences in the geometry libraries; each run is complete and valid.
-* Not yet run on the public site: a B787-size object (expected ≈ 25–40 min wall time and ≈ 6–7 GB RAM on this VM).
+* B787-10 uploaded through the public website: COMPLETED in 23.9 min wall time on the VM (25.60 % @ 3 mm,
+  0 collisions). Its replay renders on the public site (`docs/evidence/08_public_b787_new_run.png`).
+* Live viewer checked in Chrome against http://34.27.81.117: B787 demo, a freshly queued upload (object + parked
+  robots + progress panel, playback disabled), and the completed B787 replay (`docs/evidence/06..08`).
 
 ## Remaining manual actions
 
