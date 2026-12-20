@@ -31,6 +31,11 @@
   .note { font-size:11px; color:var(--muted); }
   .bad { color:var(--bad); }
   code { font-size:11px; background:#11141a; padding:1px 4px; border-radius:4px; word-break:break-all; }
+  #progress { display:none; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(560px,90%); background:rgba(23,26,33,.96); border:1px solid var(--accent); border-radius:10px; padding:18px 20px; z-index:5; }
+  #progress h3 { margin:0 0 6px; font-size:16px; } #progress .steps { display:flex; gap:4px; margin:12px 0 8px; }
+  #progress .steps span { flex:1; font-size:10px; text-align:center; padding:4px 0; border-radius:4px; background:#2a2f3a; color:var(--muted); }
+  #progress .steps span.done { background:#4a3a10; color:#f0c060; } #progress .steps span.now { background:var(--accent); color:#111; font-weight:600; }
+  #progress pre { font:11px/1.35 ui-monospace,Menlo,monospace; color:var(--muted); white-space:pre-wrap; max-height:150px; overflow:auto; background:#11141a; padding:6px; border-radius:6px; margin:8px 0 0; }
   #colllist div { font-size:11px; cursor:pointer; padding:2px 0; } #colllist div:hover { color:var(--accent); }
 </style>
 <script type="importmap">
@@ -76,6 +81,7 @@
 <div id="view">
   <div id="state"><span class="pill" id="phase">–</span> <span id="ev" class="note"></span></div>
   <div id="alert"></div>
+  <div id="progress"></div>
   <div id="hud">
     <button id="play">▶</button>
     <select id="speed" title="replay speed (simulated seconds per real second)">
@@ -356,8 +362,32 @@ function setTime(t){
   $('ev').textContent = e ? `${e.robot||''} ${e.msg||''}`.slice(0, 120) : '';
 }
 
+const PHASES = ['QUEUED','STARTING','DISCOVERY','EXPLORATION','PRECISION_SCAN','FUSION','EXPORT','EVALUATION','COMPLETED'];
+const PHASE_TXT = {QUEUED:'Waiting for the mission ahead of yours to finish (one mission runs at a time).',
+  STARTING:'Starting the simulator and loading the hangar.', DISCOVERY:'Fixed radars are searching the hangar for the object.',
+  EXPLORATION:'The rover is driving around the object and mapping it with its LiDAR.',
+  PRECISION_SCAN:'The crane camera (Zivid) is rastering over the object while the drone and rover take side and underside views.',
+  FUSION:'Registering all captures and merging them into one point cloud.', EXPORT:'Writing scan.ply.',
+  EVALUATION:'Scoring the point cloud against the uploaded STL (coverage, RMS).'};
+function showProgress(st){
+  const el = $('progress');
+  if(!(st.state === 'RUNNING' || st.state === 'QUEUED')){ el.style.display = 'none'; return; }
+  let ph = st.state === 'QUEUED' ? 'QUEUED' : (st.phase || 'STARTING');
+  const tail = (st.log_tail||[]);
+  if(ph === 'EXPORT' && tail.some(l => l.includes('evaluating'))) ph = 'EVALUATION';
+  const i = Math.max(0, PHASES.indexOf(ph));
+  const mins = st.started ? ((Date.now()/1000 - st.started)/60).toFixed(0) : null;
+  el.innerHTML = `<h3>${st.state === 'QUEUED' ? 'Your mission is queued' + (st.queue_position ? ` (position ${st.queue_position})` : '') : 'Mission running — step ' + i + ' of 7'}</h3>
+    <div class="note">${PHASE_TXT[ph] || ''}</div>
+    <div class="steps">${PHASES.slice(1,8).map((p,k)=>`<span class="${k+1<i?'done':(k+1===i?'now':'')}">${p.replace('_',' ').toLowerCase()}</span>`).join('')}</div>
+    <div class="note">${mins!==null?`Running for ${mins} min of real time`:''}${st.simulated_time_s?` · ${(st.simulated_time_s/3600).toFixed(2)} h of simulated mission time`:''}.
+    Small objects take ~5 min, an airliner ~35–45 min. The 3D replay, metrics and downloads appear here automatically when it finishes — you can keep this page open or come back later with the same link.</div>
+    <pre>${tail.slice(-8).join('\n')}</pre>`;
+  el.style.display = 'block';
+}
 function fmt(v, d, suf){ return v==null ? '–' : (+v).toFixed(d)+suf; }
 function showStatus(st){
+  showProgress(st);
   const q = st.state === 'QUEUED' && st.queue_position ? ` (position ${st.queue_position})` : '';
   $('status').innerHTML = `<code>${st.id}</code> · ${st.state}${q}${st.state==='RUNNING'&&st.phase?' · '+st.phase:''}${st.simulated_time_s?` · sim ${(st.simulated_time_s/3600).toFixed(2)} h`:''}${st.error?` · <span class="bad">${st.error}</span>`:''}`;
   $('phase').textContent = st.state === 'RUNNING' ? (st.phase||'RUNNING') : (st.state||'–');
