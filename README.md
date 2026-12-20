@@ -1,5 +1,27 @@
 # HANGAR-FUSION
 
+| | |
+|---|---|
+| **Live simulation (upload an STL, or watch the B787 demo)** | http://34.27.81.117 |
+| **BOM + system write-up (PDF)** | https://github.com/vivittchandrasekaran/hangar-fusion/raw/main/submission/HangarFusion_BOM_and_System_Writeup.pdf |
+| **Release (full-resolution B787 scan.ply, run reports)** | https://github.com/vivittchandrasekaran/hangar-fusion/releases/tag/v1.0 |
+| **Repository** | https://github.com/vivittchandrasekaran/hangar-fusion |
+
+## Judge quick start
+
+1. Open http://34.27.81.117 and click **▶ Watch B787 Demo — No Upload Required**. It replays the completed
+   B787-10 benchmark mission from its recorded data instantly; no new simulation runs.
+2. To test your own object, choose an STL (hangar frame, metres) and click **Upload & run mission**. Your object
+   and the robots appear at their start positions right away, with a progress panel.
+3. Typical computation time on the cloud VM (4 vCPU, 16 GB): small objects 3–10 min (cloud helicopter test:
+   4.8 min); the B787-10 took 23.9 min. Larger or more complex objects may take longer.
+4. Missions run one at a time; time spent waiting in the queue comes on top.
+5. You can close the browser and return later with your private job link (`http://34.27.81.117/#job=<id>`),
+   shown after upload. Runs are kept for 7 days.
+6. The playback speed selector (10×–3000×) only changes how fast the recorded replay is animated; it does not
+   accelerate the cloud computation.
+7. Full-resolution `scan.ply` files can exceed 1 GB (B787: 1.54 GB); the viewer shows a subsample.
+
 An autonomous multi-robot system for the GrayMatter Robotics **Hangar Scan Challenge**. It finds an unknown
 object in the hangar with fixed radars, maps it with a ground robot and a drone, scans it with a structured-light
 camera carried by the hangar's existing overhead crane, and outputs **one stitched, object-only point cloud
@@ -12,7 +34,7 @@ camera carried by the hangar's existing overhead crane, and outputs **one stitch
 | Discovery | 2× TI IWR6843ISK mmWave radar (fixed, catwalk posts) | Find the object against a background predicted from the known hangar |
 | Ground | Clearpath Jackal + Livox Mid-360 + Intel RealSense D455 | Explore, map, localise (scan-to-map ICP), image undersides |
 | Air | Holybro X500 V2 (Pixhawk 6C) + RealSense D455 + Qorvo DWM3001CDK UWB tag; 4 UWB anchors; AprilTags; contact-charging pad | Side views by next-best-view, autonomous recharging |
-| Precision | Zivid 2+ LR110 on a sensor head under the existing crane; SICK DL100 Pro ×2, SICK AFM60, Movella MTi-630R | Sub-millimetre raster of all upward-facing surfaces |
+| Precision | Zivid 2+ LR110 on a sensor head under the existing crane; SICK DL100 Pro ×2, SICK AFM60, Movella MTi-630R | Raster of the crane-reachable upward-facing surfaces (sensor precision 0.26 mm; measured stitched-cloud RMS 6.2 mm on the B787, see Results) |
 
 18 perception sensors (limit 20), counted conservatively. Specifications with datasheet links:
 `config/sensors.yaml`. Robots and crane: `config/robots.yaml`. Installation layout and mission budgets:
@@ -45,7 +67,7 @@ Python 3.12 is used for development and in Docker.
 **macOS (Apple Silicon or Intel)**
 
 ```bash
-git clone <repo> hangar-fusion && cd hangar-fusion
+git clone https://github.com/vivittchandrasekaran/hangar-fusion.git hangar-fusion && cd hangar-fusion
 ./setup.sh            # creates .venv, installs requirements.txt, builds test objects (+ viewer models if missing)
 ```
 
@@ -53,7 +75,7 @@ git clone <repo> hangar-fusion && cd hangar-fusion
 
 ```bash
 sudo apt-get install -y python3.12 python3.12-venv libgl1 libgomp1 libglib2.0-0
-git clone <repo> hangar-fusion && cd hangar-fusion
+git clone https://github.com/vivittchandrasekaran/hangar-fusion.git hangar-fusion && cd hangar-fusion
 PYTHON=python3.12 ./setup.sh
 ```
 
@@ -117,7 +139,7 @@ URL options for screenshots: `#job=<id>&t=<s>&focus=head|rover|drone&dist=<m>&hi
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest -q        # 46 tests
+.venv/bin/python -m pytest -q        # 47 tests (46 passed + 1 skipped in a fresh clone without outputs/)
 ```
 
 Truth isolation (imports, references, reply whitelist, no evaluator access, no object-specific constants),

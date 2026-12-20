@@ -34,7 +34,7 @@ git clone https://github.com/vivittchandrasekaran/hangar-fusion && cd hangar-fus
 ./setup.sh                                   # Linux: PYTHON=python3.12 ./setup.sh (see README)
 # place the organiser object STL, e.g. data/b787_10.stl (not redistributed in this repo)
 .venv/bin/python main.py --object data/b787_10.stl --output outputs/b787
-.venv/bin/python -m pytest -q                # 46 tests
+.venv/bin/python -m pytest -q                # 47 tests (46 pass + 1 skipped in a fresh clone)
 ./run_local.sh                               # web app on http://localhost:8000
 ```
 

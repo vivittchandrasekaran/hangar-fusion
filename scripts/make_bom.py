@@ -183,7 +183,8 @@ def build(run_dir: Path, out: Path):
     story = [Paragraph("HANGAR-FUSION: bill of materials and system write-up", h1),
              Paragraph("Two fixed TI radars find the object; a Clearpath Jackal with a Livox Mid-360 and a RealSense D455 maps it "
                        "and images undersides; a Holybro X500 V2 with a D455 images the sides; a Zivid 2+ LR110 on a sensor head "
-                       "under the existing overhead crane scans all upward-facing surfaces at sub-millimetre precision. UWB "
+                       "under the existing overhead crane scans the crane-reachable upward-facing surfaces (sensor precision 0.26 mm; the "
+                       "measured accuracy of the stitched cloud is lower, see Results). UWB "
                        "(Qorvo DWM3001CDK) and AprilTags localise the drone. Prices are USD estimates from public sources, not quotes. "
                        f"For premium hardware the Notes column gives the justification. Date: {DATE}.", body)]
     kpi = Table([["POINT ESTIMATE", "RANGE", "LINE ITEMS", "NO PUBLIC PRICE", "PERCEPTION SENSORS"],
