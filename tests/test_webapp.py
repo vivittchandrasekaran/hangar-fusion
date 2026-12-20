@@ -121,3 +121,20 @@ def test_reference_run_browsable_and_streamed(client):
     assert n == 20000 and len(pv.content) == 4 + n * 13
     with c.stream("GET", f"/api/jobs/{rid}/files/run_report.json") as r:
         assert r.status_code == 200 and json.loads(r.read())["mission_state"]
+
+
+def test_pending_job_scene_shows_start_state_without_replay(client):
+    client, _ = client
+    """Right after upload the viewer gets the installation and the robots' mission-start poses
+    (from config) and the object for display, but no trajectories exist yet."""
+    r = client.post("/api/jobs", files={"object_stl": ("x.stl", _stl_bytes(), "model/stl")})
+    jid = r.json()["id"]
+    st = client.get(f"/api/jobs/{jid}").json()
+    assert st["has_replay"] is False and st["has_object"] is True
+    sc = client.get(f"/api/jobs/{jid}/scene").json()
+    assert "truth_trajectories" not in sc and "truth_captures" not in sc
+    ip = sc["initial_poses"]
+    assert ip["rover"][:2] == sc["installation"]["rover_dock"]["xyz"][:2]
+    assert ip["drone"][:2] == sc["installation"]["drone_pad"]["xyz"][:2]
+    assert ip["head"][:2] == sc["crane"]["park"]
+    assert client.get(f"/api/jobs/{jid}/object.stl").status_code == 200

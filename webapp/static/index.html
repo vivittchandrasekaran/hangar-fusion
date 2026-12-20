@@ -31,11 +31,21 @@
   .note { font-size:11px; color:var(--muted); }
   .bad { color:var(--bad); }
   code { font-size:11px; background:#11141a; padding:1px 4px; border-radius:4px; word-break:break-all; }
-  #progress { display:none; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(560px,90%); background:rgba(23,26,33,.96); border:1px solid var(--accent); border-radius:10px; padding:18px 20px; z-index:5; }
+  #progress { display:none; position:absolute; right:12px; bottom:64px; width:min(520px,60%); background:rgba(23,26,33,.96); border:1px solid var(--accent); border-radius:10px; padding:18px 20px; z-index:5; }
   #progress h3 { margin:0 0 6px; font-size:16px; } #progress .steps { display:flex; gap:4px; margin:12px 0 8px; }
   #progress .steps span { flex:1; font-size:10px; text-align:center; padding:4px 0; border-radius:4px; background:#2a2f3a; color:var(--muted); }
   #progress .steps span.done { background:#4a3a10; color:#f0c060; } #progress .steps span.now { background:var(--accent); color:#111; font-weight:600; }
   #progress pre { font:11px/1.35 ui-monospace,Menlo,monospace; color:var(--muted); white-space:pre-wrap; max-height:150px; overflow:auto; background:#11141a; padding:6px; border-radius:6px; margin:8px 0 0; }
+  #demobtn { width:100%; font-size:15px; font-weight:700; padding:11px; margin:10px 0 2px; background:var(--accent); color:#111; border:none; border-radius:8px; }
+  #demobtn:hover { filter:brightness(1.1); }
+  #banner { display:none; position:absolute; left:50%; top:12px; transform:translateX(-50%); padding:7px 14px; border-radius:8px; font-weight:600; z-index:4; text-align:center; max-width:70%; }
+  #banner.demo { display:block; background:rgba(240,160,32,.95); color:#111; }
+  #banner.mine { display:block; background:rgba(38,166,154,.95); color:#06201d; }
+  #toast { display:none; position:absolute; right:12px; top:56px; background:rgba(20,90,50,.96); border:1px solid #4caf50; border-radius:8px; padding:10px 14px; z-index:6; max-width:420px; }
+  #mybox { display:none; border:1px solid var(--accent); border-radius:8px; padding:8px; margin:8px 0; background:#1d1a12; }
+  #mybox b { color:var(--accent); }
+  #play:disabled, #speed:disabled, #time:disabled { opacity:.35; cursor:not-allowed; }
+  #hudnote { font-size:11px; color:var(--muted); max-width:260px; }
   #colllist div { font-size:11px; cursor:pointer; padding:2px 0; } #colllist div:hover { color:var(--accent); }
 </style>
 <script type="importmap">
@@ -47,6 +57,9 @@
 <div id="side">
   <h1>HANGAR<span>-FUSION</span></h1>
   <div class="sub">Autonomous discovery &amp; scanning of an unknown object (background mode + replay)</div>
+  <button id="demobtn">▶ Watch B787 Demo — No Upload Required</button>
+  <div class="note">Prerecorded benchmark: the completed B787-10 mission (release version, 26.08 % @ 3 mm). Plays instantly; you can watch it while your own upload is processing.</div>
+  <div id="mybox"></div>
 
   <h2>New mission</h2>
   <div class="row"><input type="file" id="file" accept=".stl"></div>
@@ -82,13 +95,16 @@
   <div id="state"><span class="pill" id="phase">–</span> <span id="ev" class="note"></span></div>
   <div id="alert"></div>
   <div id="progress"></div>
+  <div id="banner"></div>
+  <div id="toast"></div>
   <div id="hud">
-    <button id="play">▶</button>
-    <select id="speed" title="replay speed (simulated seconds per real second)">
+    <button id="play" disabled title="available when replay data exists">▶</button>
+    <select id="speed" disabled title="replay speed: simulated seconds shown per real second of animation. It does not change how fast the cloud computes a mission.">
       <option value="10">10×</option><option value="60">60×</option><option value="300" selected>300×</option><option value="1000">1000×</option><option value="3000">3000×</option>
     </select>
-    <input type="range" id="time" min="0" max="10000" value="10000">
+    <input type="range" id="time" min="0" max="10000" value="10000" disabled>
     <span id="tlabel">t = –</span>
+    <span id="hudnote">Speed = how fast the recorded replay is animated, not how fast the mission computes.</span>
   </div>
 </div>
 <script type="module">
@@ -138,7 +154,8 @@ layer('est','Estimated trajectories (autonomy)',0xffffff);
 layer('truth','True paths (simulator)',0x888888,false);
 layer('radar','Radar foreground detections',0xffee58);
 layer('coll','Collision events',0xff1744);
-layer('object','Object ground truth (viewer only)',0xe57373,false);
+layer('labels','Name labels (robots, sensors)',0xffffff);
+layer('object','Uploaded object STL (display only, never given to the autonomy)',0xe57373,false);
 
 const stl = new STLLoader(), gltf = new GLTFLoader();
 const models = {};
@@ -214,19 +231,40 @@ function tagTexture(id){
   return new THREE.CanvasTexture(c);
 }
 
-let loadSeq = 0;
-async function loadJob(id){
+function label(text, color='#ffffff'){
+  const c = document.createElement('canvas'), g = c.getContext('2d'); g.font = 'bold 30px system-ui,sans-serif';
+  const w = Math.ceil(g.measureText(text).width) + 24; c.width = w; c.height = 46;
+  g.font = 'bold 30px system-ui,sans-serif'; g.fillStyle = 'rgba(15,17,21,.82)'; g.fillRect(0,0,w,46);
+  g.fillStyle = color; g.fillRect(0,0,6,46); g.fillStyle = '#fff'; g.fillText(text, 14, 33);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), depthTest:false, sizeAttenuation:false}));
+  sp.scale.set(0.022*w/46, 0.022, 1); sp.center.set(0, 0); sp.renderOrder = 10; return sp;
+}
+let loadSeq = 0, hasReplay = false;
+const DEMO_ID = 'b787_demo';
+function setPlayback(on){
+  hasReplay = on; ['play','speed','time'].forEach(k => $(k).disabled = !on);
+  if(!on){ playing = false; $('play').textContent = '▶'; $('tlabel').textContent = 't = – (replay available when the mission completes)'; }
+}
+function banner(st){
+  const b = $('banner');
+  if(st.demo){ b.className = 'demo'; b.textContent = 'PRERECORDED BENCHMARK DEMO — B787-10, completed mission replayed from recorded simulator data (not a new run)'; }
+  else if(st.state === 'COMPLETED'){ b.className = 'mine'; b.textContent = 'YOUR RUN — new mission computed for your uploaded object'; }
+  else if(st.state === 'RUNNING' || st.state === 'QUEUED'){ b.className = 'mine'; b.textContent = 'YOUR UPLOAD — robots at their start positions; the mission is computing (see panel)'; }
+  else b.className = '';
+}
+async function loadJob(id, opts={}){
   curId = id; const seq = ++loadSeq;
   const r = await fetch(`api/jobs/${id}`);
   if(!r.ok){ $('status').textContent = `${id}: ${r.status === 404 ? 'not found (wrong id, or deleted after the retention period)' : 'error'}`; return; }
   const st = await r.json();
-  showStatus(st);
-  if(!st.files || !st.files.includes('run_report.json')) return;
+  showStatus(st); banner(st);
   const S2 = await (await fetch(`api/jobs/${id}/scene`)).json();
   if(seq !== loadSeq) return;            // a newer load started
   S = S2;
-  ['est','truth','infra','radar','coll','robots','object','fov','shots','links'].forEach(k=>clear(groups[k]));
+  ['est','truth','infra','radar','coll','robots','object','fov','shots','links','labels'].forEach(k=>clear(groups[k]));
   SENSORS.forEach(s=>clear(groups['pc'+s.id]));
+  robots = {};
+  const replay = !!S.truth_trajectories;
   const pb = S.playback || {}, TT = S.truth_trajectories || {};
   const col = {rover:0x81c784, drone:0xba68c8, crane:0x4fc3f7, head:0x4fc3f7};
   for(const k of ['rover','drone','crane']) if(pb[k] && pb[k].length>1) groups.est.add(line(pb[k].map(r=>r.slice(1,4)).map(p=>k==='rover'?[p[0],p[1],0.05]:p), col[k]));
@@ -256,7 +294,7 @@ async function loadJob(id){
   const ev = (S.collision_log||{}).events || [];
   robots.collisions = ev;
   for(const c of ev){ const s = new THREE.Mesh(new THREE.SphereGeometry(0.6,16,12), new THREE.MeshBasicMaterial({color:0xff1744, wireframe:true})); s.position.set(...c.pose.slice(0,3)); s.userData.t = c.t; groups.coll.add(s); }
-  $('colllist').innerHTML = ev.length ? ev.map((c,i)=>`<div data-t="${c.t}" class="bad">t=${c.t.toFixed(1)} s · ${c.robot} ↔ ${c.with} · ${c.penetration_m} m · ${c.note}</div>`).join('')
+  $('colllist').innerHTML = !S.collision_log ? 'available when the mission completes' : ev.length ? ev.map((c,i)=>`<div data-t="${c.t}" class="bad">t=${c.t.toFixed(1)} s · ${c.robot} ↔ ${c.with} · ${c.penetration_m} m · ${c.note}</div>`).join('')
     : `0 collisions logged (robot–environment, robot–object and robot–robot checked inline; post-run audit: ${((S.collision_log||{}).robot_robot_audit||{}).events_found ?? '–'} events)`;
   $('colllist').querySelectorAll('div[data-t]').forEach(d => d.onclick = () => { $('time').value = 10000*(+d.dataset.t)/tMax; setTime(+d.dataset.t); });
   // ---- robots (product models) and their sensor FOVs
@@ -273,14 +311,27 @@ async function loadJob(id){
   robots.uwb = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(Array(8).fill(new THREE.Vector3())), new THREE.LineBasicMaterial({color:0x80deea, transparent:true, opacity:0.6}));
   robots.beams = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(Array(4).fill(new THREE.Vector3())), new THREE.LineBasicMaterial({color:0xff5252}));
   groups.links.add(robots.uwb, robots.beams);
-  // capture flashes from the simulator's recorded capture poses
+  robots.lab = {rover: label('Rover: Clearpath Jackal + Livox Mid-360 + RealSense D455', '#81c784'),
+                drone: label('Drone: Holybro X500 + RealSense D455 + UWB tag', '#ba68c8'),
+                head: label('Crane sensor head: Zivid 2+ LR110 + MTi-630R', '#4fc3f7')};
+  Object.values(robots.lab).forEach(l => groups.labels.add(l));
+  { const r0 = Object.values(inst.radars)[0]; const l = label('TI IWR6843ISK radars (4)', '#26a69a'); l.position.set(...r0.xyz); groups.labels.add(l);
+    const a0 = Object.values(inst.uwb_anchors)[0]; const l2 = label('Qorvo DWM3001CDK UWB anchors', '#80deea'); l2.position.set(...a0); groups.labels.add(l2);
+    const lp = label('Charging pad + rover dock, AprilTags', '#26a69a'); lp.position.set(inst.drone_pad.xyz[0], inst.drone_pad.xyz[1], 1.2); groups.labels.add(lp); }
   robots.caps = (S.truth_captures||[]).map(c => ({t:c.t, sensor:c.sensor, M:mat4(c.T)}));
   robots.shotPool = [];
   for(let i=0;i<8;i++){ const f = frustumObj(1,1,0.1,1,0xffffff); f.visible = false; groups.shots.add(f); robots.shotPool.push(f); }
-  // object reference (viewer only)
-  stl.load(`api/jobs/${id}/object.stl`, geo => groups.object.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color:0xe57373, transparent:true, opacity:0.35}))), undefined, ()=>{});
+  // uploaded object: display only (served to the browser; the autonomy process never receives it).
+  // Shown by default while there is no scan yet, so the placement is visible right after upload.
+  groups.object.visible = !replay;
+  $('layers').querySelectorAll('input')[Object.keys(groups).indexOf('object')].checked = groups.object.visible;
+  stl.load(`api/jobs/${id}/object.stl`, geo => { if(seq === loadSeq) groups.object.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color:0xe57373, transparent:true, opacity:replay?0.35:0.6}))); }, undefined, ()=>{});
+  setPlayback(replay);
+  const hp = new URLSearchParams(location.hash.slice(1));
+  if(!replay){ setTime(0); frame(st); return; }
   // point cloud preview (memory-mapped subsample on the server)
-  const pr = await fetch(`api/jobs/${id}/preview?max_points=${new URLSearchParams(location.hash.slice(1)).get("pts") || 1500000}`);
+  const pr = await fetch(`api/jobs/${id}/preview?max_points=${hp.get("pts") || 1500000}`);
+  if(seq !== loadSeq) return;
   if(pr.ok){
     const buf = await pr.arrayBuffer();
     const n = new Uint32Array(buf, 0, 1)[0], P = new Float32Array(buf, 4, n*3), Sid = new Uint8Array(buf, 4+n*12, n);
@@ -292,27 +343,42 @@ async function loadJob(id){
       groups['pc'+s.id].add(new THREE.Points(g, new THREE.PointsMaterial({color:s.color, size:s.id===0?0.012:0.03})));
     }
   }
-  const hp = new URLSearchParams(location.hash.slice(1));
-  const t0 = hp.has('t') ? Math.min(tMax, +hp.get('t')) : tMax;
+  const t0 = hp.has('t') ? Math.min(tMax, +hp.get('t')) : (opts.autoplay ? 0 : tMax);
   $('time').value = 10000*t0/tMax; setTime(t0);
   (hp.get('hide')||'').split(',').filter(k=>groups[k]).forEach(k=>{ groups[k].visible=false; });
   const fk = hp.get('focus'), TT2 = S.truth_trajectories || {};
   if(fk && TT2[fk]){ const p = interp(TT2[fk], t0), dist = +(hp.get('dist') || 6);
     controls.target.set(p[0], p[1], p[2]); camera.position.set(p[0]-dist, p[1]-dist*0.8, p[2]+dist*0.6); controls.update(); }
+  else frame(st);
+  if(opts.autoplay){ $('speed').value = opts.speed || '300'; playing = true; $('play').textContent = '❚❚'; }
+}
+// camera framing: whole hangar for big objects, closer for small ones (from the job's upload bounds)
+function frame(st){
+  let b = st.bounds; if(!b) return;
+  if(!hasReplay && S && S.initial_poses){   // pending run: keep the parked robots (dock/pad, crane) in view too
+    const ps = Object.values(S.initial_poses);
+    b = [[Math.min(b[0][0], ...ps.map(p=>p[0])), Math.min(b[0][1], ...ps.map(p=>p[1])), b[0][2]],
+         [Math.max(b[1][0], ...ps.map(p=>p[0])), Math.max(b[1][1], ...ps.map(p=>p[1])), b[1][2]]];
+  }
+  const c = [(b[0][0]+b[1][0])/2, (b[0][1]+b[1][1])/2, (b[0][2]+b[1][2])/2];
+  const ext = Math.max(b[1][0]-b[0][0], b[1][1]-b[0][1], 8);
+  const d = Math.min(60, ext*1.3 + 8);
+  controls.target.set(c[0], c[1], c[2]); camera.position.set(c[0]-d, c[1]-d*1.1, c[2]+d*0.8); controls.update();
 }
 
 const SHOT = {crane_zivid:['crane_zivid',0x4fc3f7], drone_depth:['drone_depth',0xba68c8], rover_depth:['rover_depth',0x81c784], rover_lidar:null};
 function setTime(t){
   if(!S || !robots.rover) return;
-  const TT = S.truth_trajectories || {}, M = S.mounts, C = S.crane;
-  $('tlabel').textContent = `t = ${(t/3600).toFixed(2)} h (${t.toFixed(0)} s)`;
+  const TT = S.truth_trajectories || {}, M = S.mounts, C = S.crane, IP = S.initial_poses || {};
+  const P = k => (TT[k] && TT[k].length) ? interp(TT[k], t) : (IP[k] ? IP[k].slice() : null);
+  if(hasReplay) $('tlabel').textContent = `t = ${(t/3600).toFixed(2)} h (${t.toFixed(0)} s)`;
   // rover
-  const r = interp(TT.rover, t);
+  const r = P('rover');
   if(r){ const B = poseM(r[0], r[1], r[2], r[3]); robots.rover.matrixAutoUpdate = false; robots.rover.matrix.copy(B);
     fovObjs.rover_lidar.matrix.copy(B.clone().multiply(mountM(M.rover.rover_lidar)));
     fovObjs.rover_depth.matrix.copy(B.clone().multiply(mountM(M.rover.rover_depth))); }
   // drone
-  const d = interp(TT.drone, t);
+  const d = P('drone');
   if(d){ const B = poseM(d[0], d[1], d[2], d[3]); robots.drone.matrixAutoUpdate = false; robots.drone.matrix.copy(B);
     fovObjs.drone_depth.matrix.copy(B.clone().multiply(mountM(M.drone.drone_depth)));
     fovObjs.drone_depth.visible = d[2] > 0.6;
@@ -320,7 +386,7 @@ function setTime(t){
     for(const a of robots.anchors){ pts.push(new THREE.Vector3(...a), tag); }
     robots.uwb.geometry.setFromPoints(pts); robots.uwb.visible = d[2] > 0.6; }
   // crane: bridge / trolley / hoist from the recorded sensor-head state
-  const h = interp(TT.head, t);
+  const h = P('head');
   if(h){
     const dx = h[0] - C.park[0], dy = h[1] - C.park[1];
     if(parts.bridge){ parts.bridge.position.set(dx, 0, 0); parts.trolley.position.set(dx, dy, 0); }
@@ -336,8 +402,9 @@ function setTime(t){
       robots.beams.geometry.setFromPoints([b0, b1, t0, t1]);
     }
   }
+  if(robots.lab){ if(r) robots.lab.rover.position.set(r[0], r[1], r[2]+1.0); if(d) robots.lab.drone.position.set(d[0], d[1], d[2]+0.8); if(h) robots.lab.head.position.set(h[0], h[1], h[2]+0.8); }
   // capture flashes (recorded capture poses within the last 30 s of simulated time)
-  const recent = robots.caps.filter(c => c.t <= t && c.t > t-30 && SHOT[c.sensor]).slice(-robots.shotPool.length);
+  const recent = !hasReplay ? [] : robots.caps.filter(c => c.t <= t && c.t > t-30 && SHOT[c.sensor]).slice(-robots.shotPool.length);
   robots.shotPool.forEach((f,i) => {
     const c = recent[i]; f.visible = !!c; if(!c) return;
     const [k, color] = SHOT[c.sensor], F = S.fov[k];
@@ -387,7 +454,7 @@ function showProgress(st){
 }
 function fmt(v, d, suf){ return v==null ? '–' : (+v).toFixed(d)+suf; }
 function showStatus(st){
-  showProgress(st);
+  if(curId === st.id) showProgress(st);
   const q = st.state === 'QUEUED' && st.queue_position ? ` (position ${st.queue_position})` : '';
   $('status').innerHTML = `<code>${st.id}</code> · ${st.state}${q}${st.state==='RUNNING'&&st.phase?' · '+st.phase:''}${st.simulated_time_s?` · sim ${(st.simulated_time_s/3600).toFixed(2)} h`:''}${st.error?` · <span class="bad">${st.error}</span>`:''}`;
   $('phase').textContent = st.state === 'RUNNING' ? (st.phase||'RUNNING') : (st.state||'–');
@@ -400,41 +467,72 @@ function showStatus(st){
     ['Simulated time', fmt(m.simulated_mission_time_h,2,' h')],
     ['Collisions', m.collisions ?? '–']];
   $('metrics').innerHTML = rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
-  $('downloads').innerHTML = (st.files||[]).map(f=>`<a href="api/jobs/${st.id}/files/${f}" download>${f}</a>`).join(' · ') || '–';
+  const ext = st.external_files || {};
+  $('downloads').innerHTML = [...(st.files||[]).map(f=>`<a href="api/jobs/${st.id}/files/${f}" download>${f}</a>`),
+    ...Object.entries(ext).map(([f,u])=>`<a href="${u}" target="_blank" rel="noopener">${f} (full resolution, GitHub release)</a>`)].join(' · ') || '–';
 }
 
-$('time').oninput = e => setTime(tMax * e.target.value / 10000);
-$('play').onclick = () => { playing = !playing; $('play').textContent = playing ? '❚❚' : '▶'; if(playing && +$('time').value >= 10000) $('time').value = 0; };
+$('time').oninput = e => { if(hasReplay) setTime(tMax * e.target.value / 10000); };
+$('play').onclick = () => { if(!hasReplay) return; playing = !playing; $('play').textContent = playing ? '❚❚' : '▶'; if(playing && +$('time').value >= 10000) $('time').value = 0; };
 const MY = 'hf_my_jobs';
 const myJobs = () => JSON.parse(localStorage.getItem(MY) || '[]');
 function remember(id){ if(!/^[0-9a-f]{32}$/.test(id)) return; const j = myJobs().filter(x => x !== id); j.unshift(id); localStorage.setItem(MY, JSON.stringify(j.slice(0, 30))); }
-async function refreshJobs(select){
+async function refreshJobs(select, load=true){
   const shared = await (await fetch('api/jobs')).json();
   const mine = myJobs();
   $('jobs').innerHTML = mine.map(id => `<option value="${id}">my run ${id.slice(0,8)}…</option>`).join('') +
-                        shared.map(j => `<option value="${j.id}">reference: ${j.id} — ${j.state}</option>`).join('');
+                        shared.map(j => `<option value="${j.id}">${j.id === DEMO_ID ? 'B787 demo (prerecorded benchmark)' : 'reference: '+j.id} — ${j.state}</option>`).join('');
   if(select) $('jobs').value = select;
-  if($('jobs').value) loadJob($('jobs').value);
+  if(load && $('jobs').value) loadJob($('jobs').value);
 }
 $('jobs').onchange = () => { location.hash = 'job=' + $('jobs').value; loadJob($('jobs').value); };
 $('refresh').onclick = () => refreshJobs($('jobs').value);
-$('open').onclick = () => { const id = $('openid').value.trim(); if(id){ remember(id); location.hash = 'job='+id; refreshJobs(id); poll(id); } };
+$('open').onclick = () => { const id = $('openid').value.trim(); if(id){ remember(id); location.hash = 'job='+id; refreshJobs(id); track(id); } };
+$('demobtn').onclick = () => { location.hash = 'job=' + DEMO_ID; refreshJobs(DEMO_ID, false); loadJob(DEMO_ID, {autoplay:true, speed:'300'}); };
+function toast(html, ms=12000){ const t = $('toast'); t.innerHTML = html; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(()=>t.style.display='none', ms); }
 $('run').onclick = async () => {
   const f = $('file').files[0]; if(!f){ $('upmsg').textContent = 'choose an STL first'; return; }
   const fd = new FormData(); fd.append('object_stl', f);
-  $('upmsg').textContent = 'uploading…';
-  const r = await fetch('api/jobs', {method:'POST', body:fd}); let j = {};
-  try { j = await r.json(); } catch(e) {}
-  if(!r.ok){ $('upmsg').innerHTML = `<span class="bad">${j.detail || ('upload failed: HTTP '+r.status)}</span>`; return; }
+  $('upmsg').textContent = 'uploading…'; $('run').disabled = true;
+  let r, j = {};
+  try { r = await fetch('api/jobs', {method:'POST', body:fd}); j = await r.json(); } catch(e) {}
+  $('run').disabled = false;
+  if(!r || !r.ok){ $('upmsg').innerHTML = `<span class="bad">${j.detail || ('upload failed: HTTP '+(r ? r.status : 'network error'))}</span>`; return; }
   remember(j.id); location.hash = 'job=' + j.id;
   const link = location.href;
-  $('upmsg').innerHTML = `queued (position ${j.queue_position ?? '?'}). Your private link: <a href="${link}">${link}</a>`;
-  await refreshJobs(j.id); poll(j.id);
+  $('upmsg').innerHTML = `Uploaded ✓ Your private link: <a href="${link}">${link}</a>`;
+  toast(`<b>Upload successful ✓</b><br>${f.name} accepted and ${j.queue_position ? `queued at position ${j.queue_position}` : 'starting now'}.<br>
+    Your object is shown in the hangar with the robots at their start positions. The replay starts automatically when the mission completes.
+    Meanwhile you can watch the B787 demo — your run keeps going.`);
+  await refreshJobs(j.id); track(j.id);
 };
-function poll(id){
+// background tracking of the user's own active run (independent of what is being viewed)
+let tracked = null;
+function track(id){
+  if(tracked === id) return; tracked = id;
   let wasActive = false;
-  const tick = async () => { if(curId !== id) return; const r = await fetch(`api/jobs/${id}`); if(!r.ok) return; const st = await r.json(); showStatus(st);
-    if(st.state === 'RUNNING' || st.state === 'QUEUED'){ wasActive = true; setTimeout(tick, 4000); } else if(wasActive) loadJob(id); };
+  const tick = async () => {
+    if(tracked !== id) return;
+    const r = await fetch(`api/jobs/${id}`); if(!r.ok){ $('mybox').style.display='none'; return; }
+    const st = await r.json();
+    const active = st.state === 'RUNNING' || st.state === 'QUEUED';
+    const viewing = curId === id;
+    if(viewing) showStatus(st); else $('progress').style.display = 'none';
+    const mins = st.started ? ((Date.now()/1000 - st.started)/60).toFixed(0) : null;
+    $('mybox').style.display = (active || wasActive) ? 'block' : 'none';
+    $('mybox').innerHTML = active
+      ? `<b>Your run ${id.slice(0,8)}…</b> ${st.state}${st.queue_position ? ' (position '+st.queue_position+')' : ''}${st.phase && st.state==='RUNNING' ? ' · '+st.phase.replace('_',' ').toLowerCase() : ''}${mins!==null ? ' · '+mins+' min' : ''}
+         ${viewing ? '' : ` <button id="backmine">show my run</button>`}`
+      : `<b>Your run ${id.slice(0,8)}… ${st.state}</b> ${viewing ? '' : '<button id="backmine">open replay</button>'}`;
+    const bm = $('backmine'); if(bm) bm.onclick = () => { location.hash = 'job='+id; $('jobs').value = id; loadJob(id, {autoplay: st.state==='COMPLETED'}); };
+    if(active){ wasActive = true; setTimeout(tick, 4000); }
+    else if(wasActive){
+      if(st.state === 'COMPLETED'){
+        toast(`<b>Your mission completed ✓</b><br>Coverage @ 3 mm ${(100*(st.metrics||{}).coverage_3mm).toFixed(2)} % · ${((st.metrics||{}).points_total||0).toLocaleString()} points.${viewing ? ' Replay starting.' : ' Click “open replay”.'}`, 20000);
+        if(viewing) loadJob(id, {autoplay:true});
+      } else toast(`<b>Your mission ${st.state}</b> ${st.error || ''}`, 20000);
+    }
+  };
   tick();
 }
 let last = performance.now();
@@ -446,7 +544,9 @@ function animate(now){
 }
 requestAnimationFrame(animate);
 const h = new URLSearchParams(location.hash.slice(1)).get('job');
-if(h){ remember(h); refreshJobs(h).then(() => poll(h)); } else refreshJobs();
+if(h && h !== DEMO_ID){ remember(h); refreshJobs(h).then(() => track(h)); }
+else if(h === DEMO_ID){ refreshJobs(DEMO_ID, false); loadJob(DEMO_ID, {autoplay: !new URLSearchParams(location.hash.slice(1)).has('t')}); }
+else { refreshJobs(null, false); const last = myJobs()[0]; if(last) track(last); loadJob(DEMO_ID); }
 </script>
 </body>
 </html>

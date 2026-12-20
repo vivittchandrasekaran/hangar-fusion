@@ -45,7 +45,7 @@ HANGAR = ROOT / "data" / "Hangar_model.stl"
 DATA_DIR = Path(os.environ.get("DATA_DIR", os.environ.get("HF_DATA_DIR", ROOT / "outputs" / "webdata")))
 JOBS = Path(os.environ.get("HF_JOBS_DIR", DATA_DIR / "jobs"))
 REFERENCE_DIR = Path(os.environ.get("HF_REFERENCE_DIR", ROOT / "outputs"))
-SHARED_RUNS = [s for s in os.environ.get("HF_SHARED_RUNS", "b787_v2,b787").split(",") if s]
+SHARED_RUNS = [s for s in os.environ.get("HF_SHARED_RUNS", "b787_demo").split(",") if s]
 MAX_UPLOAD = int(float(os.environ.get("HF_MAX_UPLOAD_MB", "100")) * 2**20)
 MAX_FACES = int(os.environ.get("HF_MAX_FACES", "3000000"))
 MAX_QUEUE = int(os.environ.get("HF_MAX_QUEUE", "8"))
@@ -130,6 +130,14 @@ def status_of(d: Path) -> dict:
         sim_t = [float(m.group(1)) for m in (re.match(r"\[\s*([0-9.]+)s\]", l) for l in lines) if m]
         meta["simulated_time_s"] = max(sim_t) if sim_t else 0.0
     meta["files"] = sorted(f.name for f in d.iterdir() if f.name in DOWNLOADS)
+    demo = d / "demo.json"
+    if demo.exists():   # prerecorded benchmark run: large files hosted elsewhere
+        dj = json.loads(demo.read_text())
+        meta["demo"] = True
+        meta["demo_note"] = dj.get("note")
+        meta["external_files"] = {k: v for k, v in dj.items() if k in DOWNLOADS}
+    meta["has_replay"] = (d / "truth_log.json").exists()
+    meta["has_object"] = (d / "object_upload.stl").exists()
     return meta
 
 
@@ -370,6 +378,11 @@ def preview(job_id: str, max_points: int = 1_500_000):
     max_points = int(np.clip(max_points, 1000, 3_000_000))
     d = job_dir(job_id)
     ply = d / "scan.ply"
+    pre = d / f"preview_{max_points}.bin"
+    if not ply.exists():                           # prerecorded demo ships only its preview
+        pres = sorted(d.glob("preview_*.bin"), key=lambda f: int(f.stem.split("_")[1]))
+        if pres:
+            return FileResponse(pres[0], media_type="application/octet-stream")
     if not ply.exists() or (read_meta(d).get("state") == "RUNNING" if _meta_path(d).exists() else False):
         raise HTTPException(404, "no scan yet")
     cache_dir = d if os.access(d, os.W_OK) else DATA_DIR / "preview_cache" / job_id
@@ -422,8 +435,16 @@ def scene(job_id: str):
     }
     out["mounts"] = {"rover": rob["rover"]["mounts"], "drone": rob["drone"]["mounts"]}
     crane = rob["crane"]
-    out["crane"] = {"hook_bottom_z_m": crane["hook_bottom_z_m"], "park": [-12.0, 6.0],
+    park = [crane["parked_bridge_x_m"], crane["parked_trolley_y_m"]]
+    out["crane"] = {"hook_bottom_z_m": crane["hook_bottom_z_m"], "park": park,
                     "zivid_offset_below_head_m": crane["head"]["zivid_offset_below_head_m"]}
+    # mission-start poses (installation config; same values the simulator starts from), so the
+    # viewer can show the parked robots before any replay exists
+    import math
+    out["initial_poses"] = {
+        "rover": [*sim["rover_dock"]["xyz"][:2], 0.0, math.radians(sim["rover_dock"].get("yaw_deg", 0.0))],
+        "drone": [*sim["drone_pad"]["xyz"][:2], 0.26, math.radians(sim["drone_pad"].get("yaw_deg", 0.0))],
+        "head": [*park, crane["head"]["max_head_z_m"], 0.0]}
     return JSONResponse(out)
 
 
